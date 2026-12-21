@@ -319,32 +319,28 @@ PLAN_COLS = [("area", "Area", 1.2), ("goal", "Annual Goal", 1.8), ("q1", "Q1 (Ja
 
 
 def plan_grid():
-    """Editable annual plan table with a done checkbox for every goal."""
+    """Editable annual plan table with a done checkbox for every goal. Saves as you go."""
     rows = data["plan_table"]
     n = sum(r["done"] for r in rows)
     st.progress(n / max(len(rows), 1), text=f"**Goals done: {n}/{len(rows)}**")
     widths = [0.45] + [w for *_, w in PLAN_COLS]
-    with st.form(f"plan_form_{v}", border=False):
-        with st.container(key="planhead"):
-            for c, h in zip(st.columns(widths), ["✔"] + [t for _, t, _ in PLAN_COLS]):
-                c.markdown(f"**{h}**")
-        with st.container(key="plangrid"):
-            baru = []
-            for r in rows:
-                i = r["id"]
-                with st.container(border=True):
-                    cols = st.columns(widths)
-                    row = {"id": i, "done": cols[0].checkbox("Done", r["done"], key=f"pd_{v}_{i}",
-                                                              label_visibility="collapsed")}
-                    for c, (f, t, _) in zip(cols[1:], PLAN_COLS):
-                        row[f] = c.text_area(t, r.get(f, ""), height=150, key=f"p{f}_{v}_{i}")
-                    baru.append(row)
-        if st.form_submit_button("💾 Save table", type="primary"):
-            data["plan_table"] = baru
-            refresh("Table saved")
-    st.caption("Edit any text, tick the box when a goal is done, then press Save table. One line = one bullet.")
+    with st.container(key="planhead"):
+        for c, h in zip(st.columns(widths), ["✔"] + [t for _, t, _ in PLAN_COLS]):
+            c.markdown(f"**{h}**")
+    with st.container(key="plangrid"):
+        for r in rows:
+            i = r["id"]
+            with st.container(border=True):
+                cols = st.columns(widths)
+                cols[0].checkbox("Done", r["done"], key=f"pd_{v}_{i}", label_visibility="collapsed",
+                                 on_change=ubah, args=("plan_table", i, "done", f"pd_{v}_{i}"))
+                for c, (f, t, _) in zip(cols[1:], PLAN_COLS):
+                    c.text_area(t, r.get(f, ""), height=150, key=f"p{f}_{v}_{i}",
+                                on_change=ubah, args=("plan_table", i, f, f"p{f}_{v}_{i}"))
+    st.caption("Tick the box when a goal is done. Text is saved when you click outside the box "
+               "(or press Ctrl+Enter). One line = one bullet.")
 
-    with st.expander("➕ Add or delete a row (save the table first)"):
+    with st.expander("➕ Add or delete a row"):
         with st.form(f"plan_add_{v}", clear_on_submit=True):
             area = st.text_input("Area (e.g. 🌱 Personal Growth)")
             goal = st.text_input("Annual goal")
