@@ -425,6 +425,21 @@ def plan_grid():
         refresh("Table saved")
 
 
+def focus_list(q):
+    """Items still to do in quarter q, grouped by area, then goal, with the action items as sub-points."""
+    teks, jumlah = "", 0
+    for a in list(AREAS) + sorted({c[:2] for c in data["goals"]} - set(AREAS)):
+        blok = ""
+        for code in [c for c in data["goals"] if c.startswith(a)]:
+            todo = [t["task"] for t in data["tasks"] if t["goal"] == code and t["q"] == q and not t["done"]]
+            if todo:
+                jumlah += len(todo)
+                blok += f"- **{data['goals'][code]['nama']}**\n" + "".join(f"    - {t}\n" for t in todo)
+        if blok:
+            teks += f"\n##### {area_label(a)}\n{blok}"
+    return teks, jumlah
+
+
 cek_password()
 data = load()
 today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
@@ -471,11 +486,12 @@ if page == "Dashboard":
         with kanan:
             q_now = 0 if today.year < YEAR else (today.month - 1) // 3
             st.subheader(f"{QS[q_now]} focus: still to do")
-            todo = [t for t in data["tasks"] if t["q"] == QS[q_now] and not t["done"]]
+            teks, jumlah = focus_list(QS[q_now])
             with st.container(height=400):
-                for t in todo:
-                    st.markdown(f"- **{data['goals'][t['goal']]['nama']}**: {t['task']}")
-                if not todo:
+                if jumlah:
+                    st.caption(f"{jumlah} action items left")
+                    st.markdown(teks)
+                else:
                     st.success("All action items for this quarter are done! 🎉")
         if data.get("plan_version") != 2:
             st.info("You still have the old plan. Go to Backup to switch to your new table.")
