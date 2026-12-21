@@ -9,7 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from data_awal import AREAS, GOALS, HABITS, MONTHLY, PLAN_TABLE, QUARTERLY
+from data_awal import AREAS, GOALS, HABITS, MONTHLY, QUARTERLY
 
 YEAR = 2027
 FILE = Path(__file__).parent / "data.json"
@@ -47,7 +47,7 @@ h1, h2, h3, p, label, button {{ font-family: 'Quicksand', sans-serif !important;
 .plan th {{ background: {PINK}; color: #fff; position: sticky; top: 0; padding: 8px; }}
 .plan td {{ border: 1px solid #E8CDD3; padding: 8px; vertical-align: top; min-width: 150px; }}
 .plan tr:nth-child(even) td {{ background: {MATCHA_SOFT}; }}
-.plan ul {{ padding-left: 16px; margin: 0; }}
+.plan ol {{ padding-left: 16px; margin: 0; }}
 .plan li {{ font-size: .8rem; }}
 </style>
 """, unsafe_allow_html=True)
@@ -77,13 +77,6 @@ def routines_awal():
             for j, isi in (("monthly", MONTHLY), ("quarterly", QUARTERLY))}
 
 
-PLAN_FIELDS = ["area", "goal", "q1", "q2", "q3", "q4", "indikator"]
-
-
-def plan_table_awal():
-    return [{"id": f"p{n}", "done": False, **dict(zip(PLAN_FIELDS, r))} for n, r in enumerate(PLAN_TABLE)]
-
-
 def data_awal():
     goals, krs, tasks = {}, [], []
     for code, (nama, steps, plan, kr_list) in GOALS.items():
@@ -98,7 +91,7 @@ def data_awal():
                 tasks.append({"id": f"t{len(tasks)}", "goal": code, "q": q, "task": t, "done": False})
     habits = [{"id": i, "nama": n, "goal": g} for i, n, g in HABITS]
     return {"goals": goals, "krs": krs, "tasks": tasks, "habits": habits, "log": {}, "catatan": {}, "extra": [], "jurnal": {}, "checks": {},
-            "routines": routines_awal(), "plan_table": plan_table_awal(), "plan_version": 2}
+            "routines": routines_awal(), "plan_version": 2}
 
 
 def load():
@@ -108,7 +101,6 @@ def load():
         d.setdefault("jurnal", {})
         d.setdefault("checks", {})
         d.setdefault("routines", routines_awal())
-        d.setdefault("plan_table", plan_table_awal())
         for n, t in enumerate(d["tasks"]):
             t.setdefault("id", f"old-t{n}")
         for n, k in enumerate(d["krs"]):
@@ -309,55 +301,128 @@ def hapus_item(daftar, item_id):
     st.session_state.pesan = "Deleted"
 
 
-PLAN_COLS = [("area", "Area"), ("goal", "Annual Goal"), ("q1", "Q1 (Jan-Mar)"), ("q2", "Q2 (Apr-Jun)"),
-             ("q3", "Q3 (Jul-Sep)"), ("q4", "Q4 (Oct-Dec)"), ("indikator", "Success Indicators")]
 SEP = " • "
+GRID_Q = ["Plan"] + QS
+GRID_COLS = ["plan", "q1", "q2", "q3", "q4"]
 
 
 def poin(teks):
-    """Split a cell into bullet points (separated by • or a new line)."""
+    """Split a cell into points (separated by • or a new line)."""
     return [p.strip() for p in teks.replace("\n", "•").split("•") if p.strip()]
 
 
-def plan_preview(rows):
-    ths = "".join(f"<th>{h}</th>" for h in ["✔"] + [t for _, t in PLAN_COLS])
-    body = ""
-    for r in rows:
-        body += f"<tr><td>{'✅' if r['done'] else '⬜'}</td>"
-        for f, _ in PLAN_COLS:
-            body += "<td><ul>" + "".join(f"<li>{html.escape(p)}</li>" for p in poin(r.get(f, ""))) + "</ul></td>"
-        body += "</tr>"
-    st.markdown(f'<div class="plan"><table><tr>{ths}</tr>{body}</table></div>', unsafe_allow_html=True)
+def area_label(code):
+    a = AREAS.get(code[:2])
+    return f"{a[1]} {a[0]}" if a else "✨ Other"
+
+
+def html_list(items):
+    return "".join(f"<li>{'✅ ' if done else ''}{html.escape(text)}</li>" for text, done in items)
+
+
+def plan_preview():
+    """Read-only version of the table: every point on its own line, ✅ = done."""
+    head = ["Area & Vision", "Goal", "Action Plan", "Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)",
+            "Q4 (Oct-Dec)", "Key Results"]
+    rows = ""
+    for a, (area, icon, vision) in AREAS.items():
+        codes = [c for c in data["goals"] if c.startswith(a)]
+        for n, code in enumerate(codes):
+            g = data["goals"][code]
+            rows += "<tr>"
+            if n == 0:
+                rows += f'<td rowspan="{len(codes)}"><b>{icon} {area}</b><br><i>{html.escape(vision)}</i></td>'
+            rows += f"<td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
+            for q in GRID_Q:
+                items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
+                rows += f"<td><ol>{html_list(items)}</ol></td>"
+            krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
+            rows += f"<td><ol>{html_list(krs)}</ol></td></tr>"
+    other = [c for c in data["goals"] if c[:2] not in AREAS]
+    for code in other:
+        g = data["goals"][code]
+        rows += f"<tr><td><b>✨ Other</b></td><td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
+        for q in GRID_Q:
+            items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
+            rows += f"<td><ol>{html_list(items)}</ol></td>"
+        krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
+        rows += f"<td><ol>{html_list(krs)}</ol></td></tr>"
+    ths = "".join(f"<th>{h}</th>" for h in head)
+    st.markdown(f'<div class="plan"><table><tr>{ths}</tr>{rows}</table></div>', unsafe_allow_html=True)
+
+
+def simpan_plan(records):
+    """Rebuild goals, action plan items and key results from the edited table.
+    Items whose text did not change keep their done status, target and progress."""
+    old_tasks, old_krs = data["tasks"], data["krs"]
+    goals, tasks, krs, dipakai = {}, [], [], set()
+    for r in records:
+        code = r["code"].strip().upper() if isinstance(r["code"], str) else ""
+        nama = r["goal"].strip() if isinstance(r["goal"], str) else ""
+        if not code or not nama or code in goals:
+            continue
+        selesai = bool(r["done"]) if pd.notna(r["done"]) else False
+        goals[code] = {**data["goals"].get(code, {}), "nama": nama, "selesai": selesai}
+        if not selesai:
+            goals[code]["done_date"] = ""
+        for q, col in zip(GRID_Q, GRID_COLS):
+            for teks in poin(r[col] if isinstance(r[col], str) else ""):
+                lama = next((t for t in old_tasks if t["id"] not in dipakai and t["goal"] == code
+                             and t["q"] == q and t["task"] == teks), None)
+                if lama:
+                    dipakai.add(lama["id"])
+                    tasks.append(lama)
+                else:
+                    tasks.append({"id": f"t{datetime.now():%y%m%d%H%M%S%f}{len(tasks)}", "goal": code, "q": q,
+                                  "task": teks, "done": False})
+        for teks in poin(r["kr"] if isinstance(r["kr"], str) else ""):
+            lama = next((k for k in old_krs if k["id"] not in dipakai and k["goal"] == code and k["kr"] == teks), None)
+            if lama:
+                dipakai.add(lama["id"])
+                krs.append(lama)
+            else:
+                krs.append({"id": f"k{datetime.now():%y%m%d%H%M%S%f}{len(krs)}", "goal": code, "kr": teks,
+                            "target": 0, "capaian": 0, "satuan": "", "done": False})
+    data.update(goals=goals, tasks=tasks, krs=krs)
+    for item in data["habits"] + data["routines"]["monthly"] + data["routines"]["quarterly"]:
+        if item.get("goal") not in goals:
+            item["goal"] = ""
 
 
 def plan_grid():
-    """Whole annual plan as one editable table, with a done checkbox in the first column."""
-    rows = data["plan_table"]
-    n = sum(r["done"] for r in rows)
-    st.progress(n / max(len(rows), 1), text=f"**Goals done: {n}/{len(rows)}**")
-    campur = [f for f, _ in PLAN_COLS]
-    df = pd.DataFrame([{"id": r["id"], "done": bool(r["done"]),
-                        **{f: r.get(f, "").replace("\n", SEP) for f in campur}} for r in rows],
-                      columns=["id", "done"] + campur)
-    cfg = {"id": None, "done": st.column_config.CheckboxColumn("✔", default=False, width="small")}
-    for f, t in PLAN_COLS:
-        cfg[f] = st.column_config.TextColumn(t, width="medium" if f == "area" else "large")
-    edit = st.data_editor(df, num_rows="dynamic", hide_index=True, column_config=cfg, key=f"plan_{v}")
-    st.caption("Double-click a cell to edit it. Separate points with • . Tick ✔ when a goal is done. "
-               "Add a row in the empty line at the bottom, or select a row and press Delete to remove it. "
-               "Then press Save.")
+    """Whole plan as one table: one goal per row, editable, with a done checkbox in the first column."""
+    codes = list(data["goals"])
+    n = sum(g["selesai"] for g in data["goals"].values())
+    st.progress(n / max(len(codes), 1), text=f"**Goals done: {n}/{len(codes)}**")
+    with st.expander("👀 Preview (every point on its own line, ✅ = done)", expanded=True):
+        plan_preview()
+
+    st.markdown("**✏️ Edit table**")
+    df = pd.DataFrame([{
+        "done": data["goals"][c]["selesai"], "code": c, "area": area_label(c), "goal": data["goals"][c]["nama"],
+        **{col: SEP.join(t["task"] for t in data["tasks"] if t["goal"] == c and t["q"] == q)
+           for q, col in zip(GRID_Q, GRID_COLS)},
+        "kr": SEP.join(k["kr"] for k in data["krs"] if k["goal"] == c)} for c in codes],
+        columns=["done", "code", "area", "goal"] + GRID_COLS + ["kr"])
+    cfg = {"done": st.column_config.CheckboxColumn("✔", default=False, width="small"),
+           "code": st.column_config.TextColumn("Code", width="small", required=True),
+           "area": st.column_config.TextColumn("Area", width="medium"),
+           "goal": st.column_config.TextColumn("Goal", width="large", required=True),
+           "plan": st.column_config.TextColumn("Action Plan", width="large"),
+           "q1": st.column_config.TextColumn("Q1 (Jan-Mar)", width="large"),
+           "q2": st.column_config.TextColumn("Q2 (Apr-Jun)", width="large"),
+           "q3": st.column_config.TextColumn("Q3 (Jul-Sep)", width="large"),
+           "q4": st.column_config.TextColumn("Q4 (Oct-Dec)", width="large"),
+           "kr": st.column_config.TextColumn("Key Results", width="large")}
+    edit = st.data_editor(df, num_rows="dynamic", hide_index=True, column_config=cfg, disabled=["area"],
+                          key=f"plan_{v}")
+    st.caption("Double-click a cell to edit. One goal per row. Separate points inside a cell with • . "
+               "Tick ✔ when a goal is done. Add a goal in the empty line at the bottom (give it a new Code like "
+               "CA-03, the first 2 letters pick the area). Don't change the Code of an existing goal. "
+               "Select a row and press Delete to remove a goal. Numeric targets are set in ✏️ Update progress.")
     if st.button("💾 Save table", type="primary"):
-        hasil = []
-        for k, r in enumerate(edit.to_dict("records")):
-            isi = {f: (r[f].strip() if isinstance(r[f], str) else "") for f in campur}
-            if not any(isi.values()):
-                continue
-            rid = r["id"] if isinstance(r["id"], str) else f"p{datetime.now():%y%m%d%H%M%S}{k}"
-            hasil.append({"id": rid, "done": bool(r["done"]) if pd.notna(r["done"]) else False, **isi})
-        data["plan_table"] = hasil
+        simpan_plan(edit.to_dict("records"))
         refresh("Table saved")
-    with st.expander("👀 Preview (every point on its own line)"):
-        plan_preview(data["plan_table"])
 
 
 cek_password()
@@ -741,7 +806,7 @@ else:  # Backup
                  "replaced. Journal, Little Wins and daily history are kept. Download a backup first.")
         if st.checkbox("I have downloaded a backup") and st.button("Switch now"):
             baru = data_awal()
-            for f in ("log", "catatan", "extra", "jurnal", "checks", "plan_table"):
+            for f in ("log", "catatan", "extra", "jurnal", "checks"):
                 baru[f] = data[f]
             data = baru
             refresh("Switched to the new plan")
@@ -753,7 +818,6 @@ else:  # Backup
             baru.setdefault("jurnal", {})
             baru.setdefault("checks", {})
             baru.setdefault("routines", routines_awal())
-            baru.setdefault("plan_table", plan_table_awal())
             assert set(data_awal()) <= set(baru)
         except Exception:
             st.error("This file is not a valid backup.")
