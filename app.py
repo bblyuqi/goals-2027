@@ -302,8 +302,7 @@ def hapus_item(daftar, item_id):
 
 
 SEP = " • "
-GRID_Q = ["Plan"] + QS
-GRID_COLS = ["plan", "q1", "q2", "q3", "q4"]
+GRID_COLS = ["q1", "q2", "q3", "q4"]
 
 
 def poin(teks):
@@ -322,7 +321,7 @@ def html_list(items):
 
 def plan_preview():
     """Read-only version of the table: every point on its own line, ✅ = done."""
-    head = ["Area & Vision", "Goal", "Action Plan", "Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)",
+    head = ["Area & Vision", "Goal", "Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)",
             "Q4 (Oct-Dec)", "Key Results"]
     rows = ""
     for a, (area, icon, vision) in AREAS.items():
@@ -333,7 +332,7 @@ def plan_preview():
             if n == 0:
                 rows += f'<td rowspan="{len(codes)}"><b>{icon} {area}</b><br><i>{html.escape(vision)}</i></td>'
             rows += f"<td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
-            for q in GRID_Q:
+            for q in QS:
                 items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
                 rows += f"<td><ol>{html_list(items)}</ol></td>"
             krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
@@ -342,7 +341,7 @@ def plan_preview():
     for code in other:
         g = data["goals"][code]
         rows += f"<tr><td><b>✨ Other</b></td><td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
-        for q in GRID_Q:
+        for q in QS:
             items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
             rows += f"<td><ol>{html_list(items)}</ol></td>"
         krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
@@ -365,7 +364,9 @@ def simpan_plan(records):
         goals[code] = {**data["goals"].get(code, {}), "nama": nama, "selesai": selesai}
         if not selesai:
             goals[code]["done_date"] = ""
-        for q, col in zip(GRID_Q, GRID_COLS):
+        # the Action Plan steps are not in the table: keep them as they are
+        tasks += [t for t in old_tasks if t["goal"] == code and t["q"] == "Plan"]
+        for q, col in zip(QS, GRID_COLS):
             for teks in poin(r[col] if isinstance(r[col], str) else ""):
                 lama = next((t for t in old_tasks if t["id"] not in dipakai and t["goal"] == code
                              and t["q"] == q and t["task"] == teks), None)
@@ -401,14 +402,13 @@ def plan_grid():
     df = pd.DataFrame([{
         "done": data["goals"][c]["selesai"], "code": c, "area": area_label(c), "goal": data["goals"][c]["nama"],
         **{col: SEP.join(t["task"] for t in data["tasks"] if t["goal"] == c and t["q"] == q)
-           for q, col in zip(GRID_Q, GRID_COLS)},
+           for q, col in zip(QS, GRID_COLS)},
         "kr": SEP.join(k["kr"] for k in data["krs"] if k["goal"] == c)} for c in codes],
         columns=["done", "code", "area", "goal"] + GRID_COLS + ["kr"])
     cfg = {"done": st.column_config.CheckboxColumn("✔", default=False, width="small"),
            "code": st.column_config.TextColumn("Code", width="small", required=True),
            "area": st.column_config.TextColumn("Area", width="medium"),
            "goal": st.column_config.TextColumn("Goal", width="large", required=True),
-           "plan": st.column_config.TextColumn("Action Plan", width="large"),
            "q1": st.column_config.TextColumn("Q1 (Jan-Mar)", width="large"),
            "q2": st.column_config.TextColumn("Q2 (Apr-Jun)", width="large"),
            "q3": st.column_config.TextColumn("Q3 (Jul-Sep)", width="large"),
