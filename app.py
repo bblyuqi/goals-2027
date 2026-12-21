@@ -47,12 +47,8 @@ h1, h2, h3, p, label, button {{ font-family: 'Quicksand', sans-serif !important;
 .plan th {{ background: {PINK}; color: #fff; position: sticky; top: 0; padding: 8px; }}
 .plan td {{ border: 1px solid #E8CDD3; padding: 8px; vertical-align: top; min-width: 150px; }}
 .plan tr:nth-child(even) td {{ background: {MATCHA_SOFT}; }}
-.plan ol {{ padding-left: 16px; margin: 0; }}
+.plan ul {{ padding-left: 16px; margin: 0; }}
 .plan li {{ font-size: .8rem; }}
-/* plan table: on wide screens the header row replaces the per-cell labels */
-@media (min-width: 992px) {{ .st-key-plangrid [data-testid="stWidgetLabel"] {{ display: none; }} }}
-@media (max-width: 991px) {{ .st-key-planhead {{ display: none; }} }}
-.st-key-plangrid textarea {{ font-size: .85rem; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -313,49 +309,55 @@ def hapus_item(daftar, item_id):
     st.session_state.pesan = "Deleted"
 
 
-PLAN_COLS = [("area", "Area", 1.2), ("goal", "Annual Goal", 1.8), ("q1", "Q1 (Jan-Mar)", 2),
-             ("q2", "Q2 (Apr-Jun)", 2), ("q3", "Q3 (Jul-Sep)", 2), ("q4", "Q4 (Oct-Dec)", 2),
-             ("indikator", "Success Indicators", 1.8)]
+PLAN_COLS = [("area", "Area"), ("goal", "Annual Goal"), ("q1", "Q1 (Jan-Mar)"), ("q2", "Q2 (Apr-Jun)"),
+             ("q3", "Q3 (Jul-Sep)"), ("q4", "Q4 (Oct-Dec)"), ("indikator", "Success Indicators")]
+SEP = " • "
+
+
+def poin(teks):
+    """Split a cell into bullet points (separated by • or a new line)."""
+    return [p.strip() for p in teks.replace("\n", "•").split("•") if p.strip()]
+
+
+def plan_preview(rows):
+    ths = "".join(f"<th>{h}</th>" for h in ["✔"] + [t for _, t in PLAN_COLS])
+    body = ""
+    for r in rows:
+        body += f"<tr><td>{'✅' if r['done'] else '⬜'}</td>"
+        for f, _ in PLAN_COLS:
+            body += "<td><ul>" + "".join(f"<li>{html.escape(p)}</li>" for p in poin(r.get(f, ""))) + "</ul></td>"
+        body += "</tr>"
+    st.markdown(f'<div class="plan"><table><tr>{ths}</tr>{body}</table></div>', unsafe_allow_html=True)
 
 
 def plan_grid():
-    """Editable annual plan table with a done checkbox for every goal. Saves as you go."""
+    """Whole annual plan as one editable table, with a done checkbox in the first column."""
     rows = data["plan_table"]
     n = sum(r["done"] for r in rows)
     st.progress(n / max(len(rows), 1), text=f"**Goals done: {n}/{len(rows)}**")
-    widths = [0.45] + [w for *_, w in PLAN_COLS]
-    with st.container(key="planhead"):
-        for c, h in zip(st.columns(widths), ["✔"] + [t for _, t, _ in PLAN_COLS]):
-            c.markdown(f"**{h}**")
-    with st.container(key="plangrid"):
-        for r in rows:
-            i = r["id"]
-            with st.container(border=True):
-                cols = st.columns(widths)
-                cols[0].checkbox("Done", r["done"], key=f"pd_{v}_{i}", label_visibility="collapsed",
-                                 on_change=ubah, args=("plan_table", i, "done", f"pd_{v}_{i}"))
-                for c, (f, t, _) in zip(cols[1:], PLAN_COLS):
-                    c.text_area(t, r.get(f, ""), height=150, key=f"p{f}_{v}_{i}",
-                                on_change=ubah, args=("plan_table", i, f, f"p{f}_{v}_{i}"))
-    st.caption("Tick the box when a goal is done. Text is saved when you click outside the box "
-               "(or press Ctrl+Enter). One line = one bullet.")
-
-    with st.expander("➕ Add or delete a row"):
-        with st.form(f"plan_add_{v}", clear_on_submit=True):
-            area = st.text_input("Area (e.g. 🌱 Personal Growth)")
-            goal = st.text_input("Annual goal")
-            if st.form_submit_button("Add row") and area.strip():
-                data["plan_table"].append({"id": f"p{datetime.now():%y%m%d%H%M%S%f}", "done": False,
-                                           "area": area.strip(), "goal": goal.strip(),
-                                           **{f: "" for f in ("q1", "q2", "q3", "q4", "indikator")}})
-                refresh("Row added")
-        if rows:
-            nama = {r["id"]: r["area"].replace("\n", " ") for r in rows}
-            hapus = st.selectbox("Row to delete", list(nama), format_func=nama.get, key=f"pdel_{v}")
-            yakin = st.checkbox("Yes, delete this row", key=f"pyakin_{v}")
-            if st.button("Delete row", disabled=not yakin):
-                data["plan_table"] = [r for r in rows if r["id"] != hapus]
-                refresh("Row deleted")
+    campur = [f for f, _ in PLAN_COLS]
+    df = pd.DataFrame([{"id": r["id"], "done": bool(r["done"]),
+                        **{f: r.get(f, "").replace("\n", SEP) for f in campur}} for r in rows],
+                      columns=["id", "done"] + campur)
+    cfg = {"id": None, "done": st.column_config.CheckboxColumn("✔", default=False, width="small")}
+    for f, t in PLAN_COLS:
+        cfg[f] = st.column_config.TextColumn(t, width="medium" if f == "area" else "large")
+    edit = st.data_editor(df, num_rows="dynamic", hide_index=True, column_config=cfg, key=f"plan_{v}")
+    st.caption("Double-click a cell to edit it. Separate points with • . Tick ✔ when a goal is done. "
+               "Add a row in the empty line at the bottom, or select a row and press Delete to remove it. "
+               "Then press Save.")
+    if st.button("💾 Save table", type="primary"):
+        hasil = []
+        for k, r in enumerate(edit.to_dict("records")):
+            isi = {f: (r[f].strip() if isinstance(r[f], str) else "") for f in campur}
+            if not any(isi.values()):
+                continue
+            rid = r["id"] if isinstance(r["id"], str) else f"p{datetime.now():%y%m%d%H%M%S}{k}"
+            hasil.append({"id": rid, "done": bool(r["done"]) if pd.notna(r["done"]) else False, **isi})
+        data["plan_table"] = hasil
+        refresh("Table saved")
+    with st.expander("👀 Preview (every point on its own line)"):
+        plan_preview(data["plan_table"])
 
 
 cek_password()
