@@ -9,7 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from data_awal import AREAS, GOALS, HABITS, MONTHLY, QUARTERLY
+from data_awal import AREAS, GOALS, HABITS, MONTHLY, PLAN_TABLE, QUARTERLY
 
 YEAR = 2027
 FILE = Path(__file__).parent / "data.json"
@@ -49,6 +49,10 @@ h1, h2, h3, p, label, button {{ font-family: 'Quicksand', sans-serif !important;
 .plan tr:nth-child(even) td {{ background: {MATCHA_SOFT}; }}
 .plan ol {{ padding-left: 16px; margin: 0; }}
 .plan li {{ font-size: .8rem; }}
+/* plan table: on wide screens the header row replaces the per-cell labels */
+@media (min-width: 992px) {{ .st-key-plangrid [data-testid="stWidgetLabel"] {{ display: none; }} }}
+@media (max-width: 991px) {{ .st-key-planhead {{ display: none; }} }}
+.st-key-plangrid textarea {{ font-size: .85rem; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -77,6 +81,13 @@ def routines_awal():
             for j, isi in (("monthly", MONTHLY), ("quarterly", QUARTERLY))}
 
 
+PLAN_FIELDS = ["area", "goal", "q1", "q2", "q3", "q4", "indikator"]
+
+
+def plan_table_awal():
+    return [{"id": f"p{n}", "done": False, **dict(zip(PLAN_FIELDS, r))} for n, r in enumerate(PLAN_TABLE)]
+
+
 def data_awal():
     goals, krs, tasks = {}, [], []
     for code, (nama, steps, plan, kr_list) in GOALS.items():
@@ -91,7 +102,7 @@ def data_awal():
                 tasks.append({"id": f"t{len(tasks)}", "goal": code, "q": q, "task": t, "done": False})
     habits = [{"id": i, "nama": n, "goal": g} for i, n, g in HABITS]
     return {"goals": goals, "krs": krs, "tasks": tasks, "habits": habits, "log": {}, "catatan": {}, "extra": [], "jurnal": {}, "checks": {},
-            "routines": routines_awal(), "plan_version": 2}
+            "routines": routines_awal(), "plan_table": plan_table_awal(), "plan_version": 2}
 
 
 def load():
@@ -101,6 +112,7 @@ def load():
         d.setdefault("jurnal", {})
         d.setdefault("checks", {})
         d.setdefault("routines", routines_awal())
+        d.setdefault("plan_table", plan_table_awal())
         for n, t in enumerate(d["tasks"]):
             t.setdefault("id", f"old-t{n}")
         for n, k in enumerate(d["krs"]):
@@ -301,29 +313,53 @@ def hapus_item(daftar, item_id):
     st.session_state.pesan = "Deleted"
 
 
-def html_list(items):
-    return "".join(f"<li>{'✅ ' if done else ''}{html.escape(text)}</li>" for text, done in items)
+PLAN_COLS = [("area", "Area", 1.2), ("goal", "Annual Goal", 1.8), ("q1", "Q1 (Jan-Mar)", 2),
+             ("q2", "Q2 (Apr-Jun)", 2), ("q3", "Q3 (Jul-Sep)", 2), ("q4", "Q4 (Oct-Dec)", 2),
+             ("indikator", "Success Indicators", 1.8)]
 
 
-def plan_table():
-    head = ["Area & Vision", "Annual Goal", "Action Plan", "Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)",
-            "Q4 (Oct-Dec)", "Key Results"]
-    rows = ""
-    for a, (area, icon, vision) in AREAS.items():
-        codes = [c for c in data["goals"] if c.startswith(a)]
-        for n, code in enumerate(codes):
-            g = data["goals"][code]
-            rows += "<tr>"
-            if n == 0:
-                rows += f'<td rowspan="{len(codes)}"><b>{icon} {area}</b><br><i>{html.escape(vision)}</i></td>'
-            rows += f"<td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
-            for q in ["Plan"] + QS:
-                items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
-                rows += f"<td><ol>{html_list(items)}</ol></td>"
-            krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
-            rows += f"<td><ol>{html_list(krs)}</ol></td></tr>"
-    ths = "".join(f"<th>{h}</th>" for h in head)
-    st.markdown(f'<div class="plan"><table><tr>{ths}</tr>{rows}</table></div>', unsafe_allow_html=True)
+def plan_grid():
+    """Editable annual plan table with a done checkbox for every goal."""
+    rows = data["plan_table"]
+    n = sum(r["done"] for r in rows)
+    st.progress(n / max(len(rows), 1), text=f"**Goals done: {n}/{len(rows)}**")
+    widths = [0.45] + [w for *_, w in PLAN_COLS]
+    with st.form(f"plan_form_{v}", border=False):
+        with st.container(key="planhead"):
+            for c, h in zip(st.columns(widths), ["✔"] + [t for _, t, _ in PLAN_COLS]):
+                c.markdown(f"**{h}**")
+        with st.container(key="plangrid"):
+            baru = []
+            for r in rows:
+                i = r["id"]
+                with st.container(border=True):
+                    cols = st.columns(widths)
+                    row = {"id": i, "done": cols[0].checkbox("Done", r["done"], key=f"pd_{v}_{i}",
+                                                              label_visibility="collapsed")}
+                    for c, (f, t, _) in zip(cols[1:], PLAN_COLS):
+                        row[f] = c.text_area(t, r.get(f, ""), height=150, key=f"p{f}_{v}_{i}")
+                    baru.append(row)
+        if st.form_submit_button("💾 Save table", type="primary"):
+            data["plan_table"] = baru
+            refresh("Table saved")
+    st.caption("Edit any text, tick the box when a goal is done, then press Save table. One line = one bullet.")
+
+    with st.expander("➕ Add or delete a row (save the table first)"):
+        with st.form(f"plan_add_{v}", clear_on_submit=True):
+            area = st.text_input("Area (e.g. 🌱 Personal Growth)")
+            goal = st.text_input("Annual goal")
+            if st.form_submit_button("Add row") and area.strip():
+                data["plan_table"].append({"id": f"p{datetime.now():%y%m%d%H%M%S%f}", "done": False,
+                                           "area": area.strip(), "goal": goal.strip(),
+                                           **{f: "" for f in ("q1", "q2", "q3", "q4", "indikator")}})
+                refresh("Row added")
+        if rows:
+            nama = {r["id"]: r["area"].replace("\n", " ") for r in rows}
+            hapus = st.selectbox("Row to delete", list(nama), format_func=nama.get, key=f"pdel_{v}")
+            yakin = st.checkbox("Yes, delete this row", key=f"pyakin_{v}")
+            if st.button("Delete row", disabled=not yakin):
+                data["plan_table"] = [r for r in rows if r["id"] != hapus]
+                refresh("Row deleted")
 
 
 cek_password()
@@ -479,10 +515,9 @@ elif page == "Check-in":
             refresh("Routines updated")
 
 elif page == "Goals & Key Results":
-    mode = st.radio("View", ["📋 Full table", "✏️ Update progress"], horizontal=True, key="goal_view")
-    if mode == "📋 Full table":
-        plan_table()
-        st.caption("Swipe sideways to see every column. ✅ = done.")
+    mode = st.radio("View", ["📋 Plan table", "✏️ Update progress"], horizontal=True, key="goal_view")
+    if mode == "📋 Plan table":
+        plan_grid()
     else:
         area = st.selectbox("Area", list(AREAS), format_func=lambda a: f"{AREAS[a][1]} {AREAS[a][0]}")
         st.info(f"**Vision:** {AREAS[area][2]}")
@@ -708,7 +743,7 @@ else:  # Backup
                  "replaced. Journal, Little Wins and daily history are kept. Download a backup first.")
         if st.checkbox("I have downloaded a backup") and st.button("Switch now"):
             baru = data_awal()
-            for f in ("log", "catatan", "extra", "jurnal", "checks"):
+            for f in ("log", "catatan", "extra", "jurnal", "checks", "plan_table"):
                 baru[f] = data[f]
             data = baru
             refresh("Switched to the new plan")
@@ -720,6 +755,7 @@ else:  # Backup
             baru.setdefault("jurnal", {})
             baru.setdefault("checks", {})
             baru.setdefault("routines", routines_awal())
+            baru.setdefault("plan_table", plan_table_awal())
             assert set(data_awal()) <= set(baru)
         except Exception:
             st.error("This file is not a valid backup.")
