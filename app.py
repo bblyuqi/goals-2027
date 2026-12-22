@@ -551,6 +551,10 @@ def teks_jam(x):
     return cocok.group() if cocok else ""
 
 
+def lama_jam(m):
+    return f"{m // 60} jam {m % 60} menit"
+
+
 def pisah(*bagian):
     """Split text into (link, note): the first web address is the link, everything else is the note."""
     teks = " ".join(b.strip() for b in bagian if isinstance(b, str) and b.strip())
@@ -569,14 +573,16 @@ def planning():
     tampil = [{"date": date.fromisoformat(x["date"]), "todo": x["todo"],
                "start": datetime.strptime(x["start"], "%H:%M").time() if x["start"] else None,
                "end": datetime.strptime(x["end"], "%H:%M").time() if x.get("end") else None,
-               **dict(zip(("link", "note"), pisah(x.get("link"), x["note"]))), "done": x["done"]} for x in lama]
+               **dict(zip(("link", "note"), pisah(x.get("link"), x["note"]))), "done": x["done"],
+               "total": lama_jam(menit(x["start"], x.get("end"))) if x.get("end") and x["start"] else ""} for x in lama]
     edit = st.data_editor(
-        pd.DataFrame(tampil, columns=["date", "todo", "start", "end", "link", "note", "done"]), num_rows="dynamic",
+        pd.DataFrame(tampil, columns=["date", "todo", "start", "end", "total", "link", "note", "done"]), num_rows="dynamic",
         hide_index=True, use_container_width=True, key=f"plan_in_{v}", column_config={
             "date": st.column_config.DateColumn("Date", default=today, format="DD/MM/YYYY"),
             "todo": st.column_config.TextColumn("To do", width="large"),
             "start": st.column_config.TimeColumn("Start", format="HH:mm"),
             "end": st.column_config.TimeColumn("End", format="HH:mm"),
+            "total": st.column_config.TextColumn("Total", disabled=True),
             "link": st.column_config.LinkColumn("Link", width="medium"),
             "note": st.column_config.TextColumn("Note", width="large"),
             "done": st.column_config.CheckboxColumn("Done", default=False)})
@@ -592,6 +598,13 @@ def planning():
     if baru != lama:
         data["planning"] = baru
         refresh("Planning saved")
+    per_hari = {}
+    for x in lama:
+        per_hari[x["date"]] = per_hari.get(x["date"], 0) + menit(x["start"], x.get("end"))
+    for iso, m in sorted(per_hari.items()):
+        if m and iso >= today.isoformat():
+            d = date.fromisoformat(iso)
+            st.markdown(f"⏱️ {d.day} {BULAN[d.month-1]} {d.year}: **{lama_jam(m)}**")
 
 
 def hari_ini_dashboard():
@@ -613,6 +626,9 @@ def hari_ini_dashboard():
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
+        total = sum(menit(x["start"], x.get("end")) for x in daftar)
+        if total:
+            st.markdown(f"⏱️ Total: **{lama_jam(total)}**")
         if not daftar:
             st.caption("Nothing planned for today. Add it in Check-in, on the Planning tab.")
 
