@@ -569,11 +569,11 @@ def planning():
 
 def hari_ini_dashboard():
     kiri, kanan = st.columns(2)
-    with kiri.container(border=True, height=260):
-        st.subheader("📌 Today focus")
-        st.markdown(f"### {focus_today(today)}")
-    with kanan.container(border=True, height=260):
-        st.subheader("📝 What to do")
+    with kiri.container(border=True, height=200):
+        st.markdown("**📌 Today focus**")
+        st.write(focus_today(today))
+    with kanan.container(border=True, height=200):
+        st.markdown("**📝 What to do**")
         daftar = [x for x in data.get("planning", []) if x["date"] == today.isoformat()]
         for i, x in sorted(enumerate(daftar), key=lambda p: p[1]["start"] or "99"):
             centang = st.checkbox(f"{x['start']} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
