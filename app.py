@@ -458,12 +458,22 @@ def rp(n):
     return f"Rp {n:,.0f}".replace(",", ".")
 
 
-def tabel(judul, baris, total=None):
+def tabel(judul, kunci, f, label_total=None, tambah=0):
+    """Editable table that saves as soon as a cell changes."""
     st.markdown(f"**{judul}**")
-    isi = [{"Item": x["nama"], "Amount": rp(x["rp"]), **({"When": x["kapan"]} if "kapan" in x else {})} for x in baris]
-    if total:
-        isi.append({"Item": total, "Amount": rp(sum(x["rp"] for x in baris))})
-    st.dataframe(pd.DataFrame(isi).fillna(""), hide_index=True, use_container_width=True)
+    kolom = ["nama", "rp"] + (["kapan"] if kunci == "goals" else [])
+    edit = st.data_editor(
+        pd.DataFrame(f[kunci], columns=kolom), num_rows="dynamic", hide_index=True, use_container_width=True,
+        key=f"fin_{v}_{kunci}", column_config={
+            "nama": st.column_config.TextColumn("Item"), "kapan": st.column_config.TextColumn("When"),
+            "rp": st.column_config.NumberColumn("Amount (Rp)", min_value=0, step=1, format="localized")})
+    baru = [{k: (int(x[k]) if pd.notna(x[k]) else 0) if k == "rp" else (x[k] if isinstance(x[k], str) else "")
+             for k in kolom} for x in edit.to_dict("records") if isinstance(x["nama"], str) and x["nama"].strip()]
+    if baru != f[kunci]:
+        data["finance"] = {**f, kunci: baru}
+        refresh("Finance saved")
+    if label_total:
+        st.markdown(f"{label_total}: **{rp(tambah + sum(x['rp'] for x in baru))}**")
 
 
 def finance():
@@ -471,42 +481,28 @@ def finance():
     total = sum(x["rp"] for x in f["saving"])
     hutang = sum(x["rp"] for x in f["debt"])
     st.subheader("💰 Finance")
+    st.caption("Click a cell to edit. Changes save automatically.")
     a, b = st.columns(2)
     with a:
-        tabel("✨ Total savings", f["saving"], "Total")
-        st.caption(f"Buffer: {rp(f['buffer'])}")
+        tabel("✨ Total savings", "saving", f, "Total")
     with b:
-        tabel("✨ Total asset", [{"nama": "Account", "rp": total}] + f["aset"], "Total asset")
+        tabel("✨ Other assets", "aset", f, "Total asset (incl. savings)", total)
         st.caption(f"Account should be {rp(total + hutang)} (savings + debt)")
     persen = total / f["target"] if f["target"] else 0
     st.progress(min(persen, 1.0), text=f"**Level to nearest goal: {persen:.0%}** of {rp(f['target'])} by {f['kapan']}")
     st.caption("Harus punya tabungan 2 kali lipat dari harga barang")
+    c1, c2, c3 = st.columns(3)
+    lain = {"buffer": int(c1.number_input("Buffer (Rp)", 0, value=f["buffer"], step=1, key=f"buf_{v}")),
+            "target": int(c2.number_input("Nearest goal target (Rp)", 0, value=f["target"], step=1, key=f"tar_{v}")),
+            "kapan": c3.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
+    if any(lain[k] != f[k] for k in lain):
+        data["finance"] = {**f, **lain}
+        refresh("Finance saved")
     a, b = st.columns(2)
     with a:
-        tabel("Detail goals 26-27", f["goals"])
+        tabel("Detail goals 26-27", "goals", f)
     with b:
-        tabel("Debt", f["debt"], "Total")
-
-    with st.expander("✏️ Edit finance"):
-        with st.form(f"fin_{v}"):
-            baru = {}
-            for kunci, judul in (("saving", "Savings"), ("aset", "Other assets"), ("goals", "Goals"), ("debt", "Debt")):
-                st.markdown(f"**{judul}**")
-                kolom = ["nama", "rp"] + (["kapan"] if kunci == "goals" else [])
-                cfg = {"nama": st.column_config.TextColumn("Name"), "kapan": st.column_config.TextColumn("When"),
-                       "rp": st.column_config.NumberColumn("Amount (Rp)", min_value=0, step=1)}
-                edit = st.data_editor(pd.DataFrame(f[kunci], columns=kolom), num_rows="dynamic", hide_index=True,
-                                      column_config=cfg, key=f"fin_{v}_{kunci}")
-                baru[kunci] = [{k: (int(x[k]) if pd.notna(x[k]) else 0) if k == "rp" else
-                                (x[k] if isinstance(x[k], str) else "") for k in kolom}
-                               for x in edit.to_dict("records") if isinstance(x["nama"], str) and x["nama"].strip()]
-            c1, c2, c3 = st.columns(3)
-            baru["buffer"] = int(c1.number_input("Buffer (Rp)", 0, value=f["buffer"], step=1))
-            baru["target"] = int(c2.number_input("Nearest goal target (Rp)", 0, value=f["target"], step=1))
-            baru["kapan"] = c3.text_input("Target month", f["kapan"])
-            if st.form_submit_button("Save finance", type="primary"):
-                data["finance"] = baru
-                refresh("Finance updated")
+        tabel("Debt", "debt", f, "Total")
 
 
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
