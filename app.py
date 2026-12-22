@@ -558,7 +558,7 @@ FINANCE_AWAL = {
               {"nama": "Laptop", "rp": 10000000, "kapan": "Des'27"},
               {"nama": "Tabungan", "rp": 50000000, "kapan": "Des'27"}],
     "debt": [{"nama": "Ayah", "rp": 1500000}],
-    "buffer": 182196, "target": 25000000, "kapan": "Feb'27",
+    "target": 25000000, "kapan": "Feb'27",
 }
 
 
@@ -631,10 +631,9 @@ def finance():
     persen = total / f["target"] if f["target"] else 0
     st.progress(min(persen, 1.0), text=f"**Level to nearest goal: {persen:.0%}** of {rp(f['target'])} by {f['kapan']}")
     st.caption("Harus punya tabungan 2 kali lipat dari harga barang")
-    c1, c2, c3 = st.columns(3)
-    ketik = {"buffer": c1.text_input("Buffer", rp(f["buffer"]), key=f"buf_{v}"),
-             "target": c2.text_input("Nearest goal target", rp(f["target"]), key=f"tar_{v}")}
-    lain = {"kapan": c3.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
+    c1, c2 = st.columns(2)
+    ketik = {"target": c1.text_input("Nearest goal target", rp(f["target"]), key=f"tar_{v}")}
+    lain = {"kapan": c2.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
     for k, teks in ketik.items():
         n = hitung(teks)
         lain[k] = f[k] if n is None else n
@@ -1561,4 +1560,3 @@ else:  # Backup
         else:
             data = baru
             refresh("Data restored")
-                 
