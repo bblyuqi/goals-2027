@@ -614,8 +614,18 @@ def hari_ini_dashboard():
         st.write(focus_today(today))
     with kanan.container(border=True):
         st.markdown("**📝 What to do**")
-        daftar = [x for x in data.get("planning", []) if x["date"] == today.isoformat()]
-        for i, x in sorted(enumerate(daftar), key=lambda p: p[1]["start"] or "99"):
+        # everything from the Planning tab: today and later, plus unfinished items from earlier days
+        iso = today.isoformat()
+        daftar = [x for x in data.get("planning", []) if x["date"] >= iso or not x["done"]]
+        judul = None
+        for i, x in sorted(enumerate(daftar), key=lambda p: (p[1]["date"], p[1]["start"] or "99")):
+            d = date.fromisoformat(x["date"])
+            hari = "Today" if x["date"] == iso else f"{d:%a}, {d.day} {BULAN[d.month-1]} {d.year}"
+            if x["date"] < iso:
+                hari += " (not done yet)"
+            if hari != judul:
+                st.markdown(f"**{hari}**")
+                judul = hari
             waktu = "-".join(t for t in (x["start"], x.get("end", "")) if t)
             centang = st.checkbox(f"{waktu} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
             link, note = pisah(x.get("link"), x["note"])
@@ -626,11 +636,11 @@ def hari_ini_dashboard():
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
-        total = sum(menit(x["start"], x.get("end")) for x in daftar)
+        total = sum(menit(x["start"], x.get("end")) for x in daftar if x["date"] == iso)
         if total:
-            st.markdown(f"⏱️ Total: **{lama_jam(total)}**")
+            st.markdown(f"⏱️ Total today: **{lama_jam(total)}**")
         if not daftar:
-            st.caption("Nothing planned for today. Add it in Check-in, on the Planning tab.")
+            st.caption("Nothing planned yet. Add it in Check-in, on the Planning tab.")
 
 
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
