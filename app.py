@@ -617,20 +617,12 @@ def hari_ini_dashboard():
         # everything from the Planning tab: today and later, plus unfinished items from earlier days
         iso = today.isoformat()
         daftar = [x for x in data.get("planning", []) if x["date"] >= iso or not x["done"]]
-        judul = None
         for i, x in sorted(enumerate(daftar), key=lambda p: (p[1]["date"], p[1]["start"] or "99")):
             d = date.fromisoformat(x["date"])
-            hari = "Today" if x["date"] == iso else f"{d:%a}, {d.day} {BULAN[d.month-1]} {d.year}"
-            if x["date"] < iso:
-                hari += " (not done yet)"
-            if hari != judul:
-                st.markdown(f"**{hari}**")
-                judul = hari
-            waktu = "-".join(t for t in (x["start"], x.get("end", "")) if t)
-            centang = st.checkbox(f"{waktu} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
+            centang = st.checkbox(f"{d.day} {BULAN[d.month-1]}  {x['todo']}", x["done"], key=f"td_{v}_{i}")
             link = pisah(x.get("link"), x["note"])[0]
             if link:
-                st.markdown(f"<{link}>")  # only the link under the item
+                st.markdown(f"&emsp;&emsp;<{link}>")  # indented, under the item
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
