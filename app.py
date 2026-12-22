@@ -540,6 +540,17 @@ def finance():
         tabel("Debt", "debt", f, "Total")
 
 
+def teks_tanggal(x):
+    """YYYY-MM-DD from whatever the table returns (date, timestamp or text); today if empty."""
+    return str(x)[:10] if pd.notna(x) and str(x).strip() else today.isoformat()
+
+
+def teks_jam(x):
+    """HH:MM from whatever the table returns (time, timestamp or text); "" if empty."""
+    cocok = re.search(r"\d{2}:\d{2}", str(x)) if pd.notna(x) else None
+    return cocok.group() if cocok else ""
+
+
 def planning():
     st.caption("Type the to do first, then fill in the rest. Changes save automatically.")
     lama = data.get("planning", [])
@@ -560,9 +571,9 @@ def planning():
     for x in edit.to_dict("records"):
         if not (isinstance(x["todo"], str) and x["todo"].strip()):
             continue
-        baru.append({"date": (x["date"] if pd.notna(x["date"]) else today).isoformat()[:10],
-                     "todo": x["todo"].strip(), "start": jam(x["start"]) if pd.notna(x["start"]) else "",
-                     "end": jam(x["end"]) if pd.notna(x["end"]) else "",
+        baru.append({"date": teks_tanggal(x["date"]),
+                     "todo": x["todo"].strip(), "start": teks_jam(x["start"]),
+                     "end": teks_jam(x["end"]),
                      "note": x["note"].strip() if isinstance(x["note"], str) else "",
                      "done": bool(x["done"]) if pd.notna(x["done"]) else False})
     if baru != lama:
