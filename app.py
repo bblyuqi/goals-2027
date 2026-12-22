@@ -508,12 +508,12 @@ def tabel(judul, kunci, f, label_total=None, tambah=0):
     """Editable table that saves as soon as a cell changes."""
     st.markdown(f"**{judul}**")
     kolom = ["nama", "rp"] + (["kapan"] if kunci == "goals" else [])
-    tampil = [{**x, "rp": angka(x["rp"])} for x in f[kunci]]
+    tampil = [{**x, "rp": rp(x["rp"])} for x in f[kunci]]
     edit = st.data_editor(
         pd.DataFrame(tampil, columns=kolom, dtype=str), num_rows="dynamic", hide_index=True,
         use_container_width=True, key=f"fin_{v}_{kunci}", column_config={
             "nama": st.column_config.TextColumn("Item"), "kapan": st.column_config.TextColumn("When"),
-            "rp": st.column_config.TextColumn("Amount (Rp)")})
+            "rp": st.column_config.TextColumn("Amount")})
     mentah = [{k: x[k] if isinstance(x[k], str) else "" for k in kolom} for x in edit.to_dict("records")]
     mentah = [x for x in mentah if x["nama"].strip()]
     baru, salah = [], None
@@ -545,9 +545,14 @@ def finance():
     st.progress(min(persen, 1.0), text=f"**Level to nearest goal: {persen:.0%}** of {rp(f['target'])} by {f['kapan']}")
     st.caption("Harus punya tabungan 2 kali lipat dari harga barang")
     c1, c2, c3 = st.columns(3)
-    lain = {"buffer": int(c1.number_input("Buffer (Rp)", 0, value=f["buffer"], step=1, key=f"buf_{v}")),
-            "target": int(c2.number_input("Nearest goal target (Rp)", 0, value=f["target"], step=1, key=f"tar_{v}")),
-            "kapan": c3.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
+    ketik = {"buffer": c1.text_input("Buffer", rp(f["buffer"]), key=f"buf_{v}"),
+             "target": c2.text_input("Nearest goal target", rp(f["target"]), key=f"tar_{v}")}
+    lain = {"kapan": c3.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
+    for k, teks in ketik.items():
+        n = hitung(teks)
+        lain[k] = f[k] if n is None else n
+    if any(ketik[k] != rp(f[k]) for k in ketik) and all(lain[k] == f[k] for k in lain):
+        refresh("Amount format updated")  # same value typed another way: show it as rupiah again
     if any(lain[k] != f[k] for k in lain):
         data["finance"] = {**f, **lain}
         refresh("Finance saved")
