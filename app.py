@@ -630,6 +630,11 @@ def finance():
         st.caption(f"Account should be {rp(total + hutang)} (savings + debt)")
     persen = total / f["target"] if f["target"] else 0
     st.progress(min(persen, 1.0), text=f"**Level to nearest goal: {persen:.0%}** of {rp(f['target'])} by {f['kapan']}")
+    kurang = f["target"] - total
+    if kurang > 0:
+        st.markdown(f"💸 Still **{rp(kurang)}** to reach your target")
+    elif f["target"]:
+        st.markdown("🎉 Target reached!")
     st.caption("Harus punya tabungan 2 kali lipat dari harga barang")
     c1, c2 = st.columns(2)
     ketik = {"target": c1.text_input("Nearest goal target", rp(f["target"]), key=f"tar_{v}")}
