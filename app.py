@@ -226,14 +226,24 @@ def tgl_ujian(nama, awal):
     return date.fromisoformat(data["cpns"].get(nama) or awal)
 
 
+def tahap():
+    """Result of each stage. A stage stays locked (None) until the one before it is passed."""
+    c = data["cpns"]
+    adm = c.get("admin", "Waiting")
+    skd = c.get("skd_hasil", "Waiting") if adm == "Passed" else None
+    skb = c.get("skb_hasil", "Waiting") if skd == "Passed" else None
+    return {"Administration": adm, "SKD": skd, "SKB": skb}
+
+
 def cpns_sesi(d):
     """CPNS session for a date, or None on Sundays and when there is nothing left to prepare."""
     skd, skb = tgl_ujian("skd", "2027-02-02"), tgl_ujian("skb", "2027-03-30")
-    if data["cpns"].get("admin") == "Not passed" or d > skb or d.weekday() == 6:
+    hasil = tahap().values()
+    if "Not passed" in hasil or tahap()["SKB"] == "Passed" or d > skb or d.weekday() == 6:
         return None
-    if d == skd:
+    if d == skd and tahap()["SKD"] != "Passed":
         return "SKD exam day 💪"
-    if d > skd or d == skb:
+    if d > skd or d == skb or tahap()["SKD"] == "Passed":
         return "SKB exam day 💪" if d == skb else ["SKB: materi", "SKB: latihan soal"][d.weekday() % 2]
     if (skd - d).days <= 7:
         return ["SKD: tryout", "SKD: bahas soal yang salah"][d.weekday() % 2]
@@ -729,18 +739,35 @@ elif page == "Check-in":
 elif page == "CPNS":
     c = data["cpns"]
     opsi = ["Waiting", "Passed", "Not passed"]
-    a, b, d = st.columns(3)
-    admin = a.selectbox("Administration result", opsi, index=opsi.index(c.get("admin", "Waiting")), key=f"adm_{v}")
-    skd = b.date_input("My SKD date", date.fromisoformat(c["skd"]) if c.get("skd") else None,
-                       format="DD/MM/YYYY", key=f"skd_{v}")
-    skb = d.date_input("My SKB date", date.fromisoformat(c["skb"]) if c.get("skb") else None,
-                       format="DD/MM/YYYY", key=f"skb_{v}")
-    baru = {**c, "admin": admin, "skd": skd.isoformat() if skd else "", "skb": skb.isoformat() if skb else ""}
-    if baru != {"admin": "Waiting", "skd": "", "skb": "", **c}:
+    ikon = {"Waiting": "🕒", "Passed": "✅", "Not passed": "❌", None: "🔒"}
+    baru = dict(c)
+    for n, (kolom, (nama, hasil)) in enumerate(zip(st.columns(3), tahap().items()), 1):
+        kunci = {"Administration": "admin", "SKD": "skd_hasil", "SKB": "skb_hasil"}[nama]
+        with kolom.container(border=True, height=250):
+            st.markdown(f"### {ikon[hasil]} {n}. {nama}")
+            if hasil is None:
+                st.caption(f"Opens after you pass {'Administration' if nama == 'SKD' else 'SKD'}.")
+                continue
+            if nama != "Administration":
+                k = nama.lower()
+                tgl = st.date_input(f"My {nama} date", date.fromisoformat(c[k]) if c.get(k) else None,
+                                    format="DD/MM/YYYY", key=f"{k}_{v}")
+                baru[k] = tgl.isoformat() if tgl else ""
+            baru[kunci] = st.selectbox(f"{nama} result", opsi, index=opsi.index(hasil), key=f"{kunci}_{v}")
+    bawaan = {"admin": "Waiting", "skd": "", "skd_hasil": "Waiting", "skb": "", "skb_hasil": "Waiting"}
+    if {**bawaan, **baru} != {**bawaan, **c}:
         data["cpns"] = baru
-        refresh("Schedule updated")
+        refresh("Progress updated")
+    admin = c.get("admin", "Waiting")
     if admin == "Not passed":
         st.warning("Cek masa sanggah (9-11 Jan 2027) kalau menurutmu ada kekeliruan.")
+    elif tahap()["SKB"] == "Passed":
+        st.success("Lolos SKB! 🎉 Cek pengumuman hasil akhir, lalu siapkan DRH.")
+    elif "Not passed" in tahap().values():
+        st.info("Makasih sudah berjuang. Ilmunya tetap kepakai untuk kesempatan berikutnya.")
+    nanti = "SKB" if tahap()["SKD"] == "Passed" else "SKD"
+    awal = "2027-03-30" if nanti == "SKB" else "2027-02-02"
+    sisa = (tgl_ujian(nanti.lower(), awal) - today).days
     kotak = st.container()
     sisa = (tgl_ujian("skd", "2027-02-02") - today).days
     gaya = f"border:2px solid {PINK};border-radius:16px;padding:18px;text-align:center;min-height:150px"
@@ -748,17 +775,18 @@ elif page == "CPNS":
         kiri, kanan = st.columns(2)
         kiri.markdown(f'<div style="{gaya}">📌 Today<br><span style="font-size:1.5rem;font-weight:700">'
                       f'{html.escape(focus_today(today))}</span></div>', unsafe_allow_html=True)
-        if sisa >= 0 and admin != "Not passed":
-            ket = "" if c.get("skd") else "assuming 2 Feb, the earliest date"
+        if sisa >= 0 and "Not passed" not in tahap().values() and tahap()["SKB"] != "Passed":
+            ket = "" if c.get(nanti.lower()) else f"assuming {'30 Mar' if nanti == 'SKB' else '2 Feb'}, the earliest date"
             kanan.markdown(f'<div style="{gaya}">⏳ Countdown<br><span style="font-size:2.6rem;font-weight:800;'
-                           f'color:{PINK}">{sisa} days</span><br>to SKD<br><small>{ket}</small></div>',
+                           f'color:{PINK}">{sisa} days</span><br>to {nanti}<br><small>{ket}</small></div>',
                            unsafe_allow_html=True)
 
-    jadwal, tryout, materi, proses = st.tabs(["🗓️ Next 14 days", "📈 Tryout", "📚 Materials", "🚩 Timeline"])
+    jadwal, tryout, materi, proses = st.tabs(["🗓️ Study schedule", "📈 Tryout", "📚 Materials", "🚩 Timeline"])
     with jadwal:
-        hari = [today + timedelta(n) for n in range(14)]
-        st.dataframe(pd.DataFrame({"Date": [f"{x:%a}, {x.day} {BULAN[x.month-1]}" for x in hari],
-                                   "Plan": [focus_today(x) for x in hari]}), hide_index=True)
+        sampai = max(tgl_ujian("skb", "2027-03-30"), today + timedelta(13))
+        hari = [today + timedelta(n) for n in range((sampai - today).days + 1)]
+        st.dataframe(pd.DataFrame({"Date": [f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}" for x in hari],
+                                   "Plan": [focus_today(x) for x in hari]}), hide_index=True, height=500)
     with tryout:
         batas = {"TWK": (65, 150), "TIU": (80, 175), "TKP": (166, 225)}  # formasi umum: (passing, max)
         hasil = sorted(c.get("tryout", []), key=lambda x: x["tanggal"])
