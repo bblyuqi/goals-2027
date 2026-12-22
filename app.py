@@ -393,9 +393,13 @@ def detail_ibadah(key, cek):
 
     st.markdown("**📚 Read a book**")
     lama = semua.get("buku", {})
-    c1, c2 = st.columns([3, 1])
-    judul = c1.text_input("Book title", lama.get("judul", ""), key=f"bj_{v}_{key}").strip()
-    hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="10-25", key=f"bh_{v}_{key}").strip()
+    with st.form(f"buku_{v}_{key}", border=False):  # the button sends both boxes at once
+        c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="bottom")
+        judul = c1.text_input("Book title", lama.get("judul", ""), key=f"bj_{v}_{key}").strip()
+        hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="10-25", key=f"bh_{v}_{key}").strip()
+        c3.form_submit_button("Save book", use_container_width=True)
+    if judul and hal:
+        st.caption(f"Saved: {judul}, pages {hal}")
     if lama or judul or hal:
         baru["buku"], selesai["buku"] = {"judul": judul, "halaman": hal}, bool(judul and hal)
 
