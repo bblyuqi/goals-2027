@@ -628,11 +628,9 @@ def hari_ini_dashboard():
                 judul = hari
             waktu = "-".join(t for t in (x["start"], x.get("end", "")) if t)
             centang = st.checkbox(f"{waktu} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
-            link, note = pisah(x.get("link"), x["note"])
+            link = pisah(x.get("link"), x["note"])[0]
             if link:
-                st.link_button("🔗 Open link", link)
-            if note:
-                st.caption(note)
+                st.markdown(f"<{link}>")  # only the link under the item
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
