@@ -170,9 +170,19 @@ def libur_saat_mens(h):
     return h["id"] == SHOLAT_ID or bool(re.search(r"ngaji|qur.?an|tilawah|tadarus|juz|dzikir|zikir|dhikr|\bdoa\b", h["nama"], re.IGNORECASE))
 
 
+def aktif_pada(h, key):
+    """A routine only counts from the day it was added until the day before it was removed."""
+    return h.get("mulai", "") <= key and key < h.get("akhir", "9999")
+
+
+def aktif_antara(h, mulai, akhir):
+    """True if the routine was active on at least one day of the range."""
+    return h.get("mulai", "") <= akhir.isoformat() and h.get("akhir", "9999") > max(mulai.isoformat(), h.get("mulai", ""))
+
+
 def ids_hari(key):
     """Daily routines that count on this date: prayer is left out during a period."""
-    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))]
+    return [h["id"] for h in data["habits"] if aktif_pada(h, key) and not (libur_saat_mens(h) and mens(key))]
 
 
 def habit_pct(mulai, akhir, habit_id=None):
@@ -993,7 +1003,7 @@ elif page == "Check-in":
         st.info(f"Today's focus ({tgl:%A}): **{focus_today(tgl)}**")
         cek = set(data["log"].get(key, []))
         cek = set(data["log"].get(key, []))
-        ada_sholat = any(h["id"] == SHOLAT_ID for h in data["habits"])
+        ada_sholat = SHOLAT_ID in {h["id"] for h in data["habits"] if aktif_pada(h, key)}
         if ada_sholat:
             st.markdown("**Prayer**")
             rec = data["sholat"].get(key, {})
@@ -1025,8 +1035,8 @@ elif page == "Check-in":
         detail_ibadah(key, cek)
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
-        lain = [h for h in data["habits"] if h["id"] not in (SHOLAT_ID, MATSURAT_ID) and not (mens(key) and libur_saat_mens(h))]
-        if ada_sholat and MATSURAT_ID in cek:
+        lain = [h for h in data["habits"] if h["id"] not in (SHOLAT_ID, MATSURAT_ID) and h["id"] in ids_hari(key)]
+        if MATSURAT_ID in cek and MATSURAT_ID in ids_hari(key):
             baru.append(MATSURAT_ID)
         notes = data.get("catatan_rutin", {}).get(key, {})
         berdetail = {i for jenis in DETAIL for i in rutin_detail(jenis)}
@@ -1088,7 +1098,12 @@ elif page == "Check-in":
 
     with st.expander("✏️ Edit routines"):
         jenis = st.radio("List", ["Daily", "Monthly", "Quarterly"], horizontal=True)
-        items = data["habits"] if jenis == "Daily" else data["routines"][jenis.lower()]
+        if jenis == "Daily":
+            items = [h for h in data["habits"] if "akhir" not in h]
+            st.caption("A new routine counts from today. A removed one stops counting from today, "
+                       "and its past ticks stay in Progress.")
+        else:
+            items = data["routines"][jenis.lower()]
         edit = st.data_editor(pd.DataFrame(items, columns=["id", "nama", "goal"]), num_rows="dynamic",
                               key=f"routine_{v}_{jenis}", column_config={
                                   "id": None,
@@ -1102,6 +1117,12 @@ elif page == "Check-in":
                     goal = r["goal"] if isinstance(r["goal"], str) else ""
                     hasil.append({"id": hid, "nama": r["nama"].strip(), "goal": goal})
             if jenis == "Daily":
+                hari_ini = today.isoformat()
+                dulu = {h["id"]: h for h in data["habits"]}
+                baru_ids = {h["id"] for h in hasil}
+                hasil = [{**dulu.get(h["id"], {"mulai": hari_ini}), **h} for h in hasil]
+                # removed routines are kept with an end date, so their history is not lost
+                hasil += [{**h, "akhir": h.get("akhir", hari_ini)} for h in data["habits"] if h["id"] not in baru_ids]
                 data["habits"] = hasil
             else:
                 data["routines"][jenis.lower()] = hasil
@@ -1396,12 +1417,15 @@ elif page == "Progress":
         m = st.selectbox("Month", range(1, 13), index=default_m - 1, format_func=lambda x: BULAN[x - 1])
         mulai, akhir = bulan_range(tahun, m)
         hari = [mulai + timedelta(n) for n in range(akhir.day)]
-        ids = [h["id"] for h in data["habits"]]
-        z = [[0.5 if mens(d.isoformat()) and h not in ids_hari(d.isoformat()) else
-              int(h in data["log"].get(d.isoformat(), [])) for d in hari] for h in ids]
+        rutin = [h for h in data["habits"] if aktif_antara(h, mulai, akhir)]
+        ids = [h["id"] for h in rutin]
+        z = [[None if not aktif_pada(h, d.isoformat()) else
+              0.5 if mens(d.isoformat()) and libur_saat_mens(h) else
+              int(h["id"] in data["log"].get(d.isoformat(), [])) for d in hari] for h in rutin]
+        nama_rutin = [h["nama"] + (f" (until {h['akhir']})" if "akhir" in h else "") for h in rutin]
         if ids:
             fig = go.Figure(go.Heatmap(
-                z=z, x=[d.day for d in hari], y=[h["nama"] for h in data["habits"]], zmin=0, zmax=1,
+                z=z, x=[d.day for d in hari], y=nama_rutin, zmin=0, zmax=1,
                 colorscale=[[0, "#F6E3E6"], [0.5, PINK], [1, MATCHA]], showscale=False, xgap=3, ygap=3,
                 hovertemplate="%{y}<br>Day %{x}<extra></extra>"))
             fig.update_layout(height=80 + 32 * len(ids), margin=dict(l=10, r=10, t=10, b=10),
@@ -1409,7 +1433,7 @@ elif page == "Progress":
             fig.update_yaxes(autorange="reversed")
             fig.update_xaxes(dtick=1)
             st.plotly_chart(fig, config={"displayModeBar": False})
-            st.caption("Green = done, dark pink = period day")
+            st.caption("Green = done, dark pink = period day, blank = routine not active")
         rekap = [data["sholat"].get(d.isoformat(), {}) for d in hari]
         sholat = [x.get(w) for x in rekap if x.get("mode") == "sholat" for w in WAKTU]
         st.markdown(f"**Prayer this month:** {sholat.count('tepat')} on time, {sholat.count('qada')} qada, "
@@ -1423,7 +1447,7 @@ elif page == "Progress":
         bar_chart(BULAN, [habit_pct(*bulan_range(tahun, i)) for i in range(1, 13)], PINK)
         m2 = st.selectbox("Month detail", range(1, 13), index=default_m - 1,
                           format_func=lambda x: BULAN[x - 1], key="detail")
-        for h in data["habits"]:
+        for h in [h for h in data["habits"] if aktif_antara(h, *bulan_range(tahun, m2))]:
             p = habit_pct(*bulan_range(tahun, m2), h["id"])
             st.progress(p, text=f"{h['nama']}: {p:.0%}")
 
