@@ -644,6 +644,16 @@ def hari_ini_dashboard():
         if not daftar:
             st.caption("All done for today 🎉" if hari_ini else
                        "Nothing planned yet. Add it in Check-in, on the Planning tab.")
+        # finished items, newest first, so a wrong tick can be undone
+        selesai = [x for x in data.get("planning", []) if x["done"]]
+        if selesai:
+            with st.expander(f"✅ Finished ({len(selesai)})"):
+                for i, x in sorted(enumerate(selesai), key=lambda p: (p[1]["date"], p[1]["start"] or "99"), reverse=True):
+                    d = date.fromisoformat(x["date"])
+                    teks = " ".join(t for t in (f"**{d.day} {BULAN[d.month-1]}**,", x["start"], f"~~{x['todo']}~~") if t)
+                    if not st.checkbox(teks, True, key=f"fn_{v}_{i}"):
+                        x["done"] = False
+                        refresh("Moved back to What to do")
 
 
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
