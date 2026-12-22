@@ -409,6 +409,30 @@ def detail_ibadah(key, cek):
         refresh("Surat removed")
 
 
+def belum_diisi(key):
+    """Blocks that still need input before the day can be saved as complete."""
+    aktif = set(ids_hari(key))
+    rec = data["sholat"].get(key, {})
+    isi = data.get("ibadah", {}).get(key, {})
+    kurang = []
+    if SHOLAT_ID in aktif:
+        kurang += [f"Sholat {w}" for w in WAKTU if not rec.get(w)]
+    if MATSURAT_ID in aktif:
+        kurang += [f"Al-Ma'tsurat {w}" for w in MATSURAT if not rec.get(w)]
+    if aktif & set(rutin_detail("dzikir")):
+        kurang += [f"Dzikir + doa {w}" for w in WAKTU if not isi.get("dzikir", {}).get(w)]
+    if aktif & set(rutin_detail("ngaji")):
+        ngaji = isi.get("ngaji") or []
+        ngaji = [ngaji] if isinstance(ngaji, dict) else ngaji
+        if not ngaji or any(x["sampai"] < x["dari"] for x in ngaji):
+            kurang.append("Ngaji")
+    if aktif & set(rutin_detail("buku")):
+        buku = isi.get("buku", {})
+        if not (buku.get("judul") and buku.get("halaman")):
+            kurang.append("Read a book (title and pages)")
+    return kurang
+
+
 def tahap():
     """Result of each stage. A stage stays locked (None) until the one before it is passed."""
     c = data["cpns"]
@@ -1110,6 +1134,18 @@ elif page == "Check-in":
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
             refresh("Note saved")
+        st.divider()
+        kurang = belum_diisi(key)
+        tersimpan = data.get("selesai_hari", {}).get(key, False) and not kurang
+        if tersimpan:
+            st.success("✅ Complete: this day is saved.")
+        elif kurang:
+            st.warning("Still missing: " + ", ".join(kurang))
+        st.caption("Your entries are kept automatically as a draft. Save day unlocks once every block is filled in.")
+        if st.button("💾 Save day", type="primary", disabled=bool(kurang) or tersimpan, key=f"sd_{v}_{key}"):
+            data.setdefault("selesai_hari", {})[key] = True
+            data["catatan"][key] = catatan
+            refresh("Day saved ✅")
         tambahan("Daily", tgl)
 
     def checklist(jenis, key):
@@ -1564,6 +1600,7 @@ else:  # Backup
             baru["planning"] = data.get("planning", [])
             baru["catatan_rutin"] = data.get("catatan_rutin", {})
             baru["ibadah"] = data.get("ibadah", {})
+            baru["selesai_hari"] = data.get("selesai_hari", {})
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
