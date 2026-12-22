@@ -568,10 +568,17 @@ def pisah(*bagian):
     return link, (teks[:cocok.start()] + teks[cocok.end():]).strip()
 
 
+CORET = "\u0336"  # combining character that draws a line through the letter before it
+
+
+def coret(teks):
+    return "".join(c + CORET for c in teks)
+
+
 def planning():
     st.caption("Type the to do first, then fill in the rest. Changes save automatically.")
     lama = data.get("planning", [])
-    tampil = [{"date": date.fromisoformat(x["date"]), "todo": x["todo"],
+    tampil = [{"date": date.fromisoformat(x["date"]), "todo": coret(x["todo"]) if x["done"] else x["todo"],
                "start": datetime.strptime(x["start"], "%H:%M").time() if x["start"] else None,
                "end": datetime.strptime(x["end"], "%H:%M").time() if x.get("end") else None,
                **dict(zip(("link", "note"), pisah(x.get("link"), x["note"]))), "done": x["done"],
@@ -589,10 +596,11 @@ def planning():
             "done": st.column_config.CheckboxColumn("Done", default=False)})
     baru = []
     for x in edit.to_dict("records"):
-        if not (isinstance(x["todo"], str) and x["todo"].strip()):
+        todo = x["todo"].replace(CORET, "").strip() if isinstance(x["todo"], str) else ""
+        if not todo:
             continue
         baru.append({"date": teks_tanggal(x["date"]),
-                     "todo": x["todo"].strip(), "start": teks_jam(x["start"]),
+                     "todo": todo, "start": teks_jam(x["start"]),
                      "end": teks_jam(x["end"]),
                      **dict(zip(("link", "note"), pisah(x["link"], x["note"]))),
                      "done": bool(x["done"]) if pd.notna(x["done"]) else False})
@@ -615,9 +623,9 @@ def hari_ini_dashboard():
         st.write(focus_today(today))
     with kanan.container(border=True):
         st.markdown("**📝 What to do**")
-        # everything from the Planning tab: today and later, plus unfinished items from earlier days
+        # only unfinished items; ticked ones stay (crossed out) on the Planning tab
         iso = today.isoformat()
-        daftar = [x for x in data.get("planning", []) if x["date"] >= iso or not x["done"]]
+        daftar = [x for x in data.get("planning", []) if not x["done"]]
         for i, x in sorted(enumerate(daftar), key=lambda p: (p[1]["date"], p[1]["start"] or "99")):
             d = date.fromisoformat(x["date"])
             link = pisah(x.get("link"), x["note"])[0].replace("(", "%28").replace(")", "%29")
@@ -629,11 +637,13 @@ def hari_ini_dashboard():
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
-        total = sum(menit(x["start"], x.get("end")) for x in daftar if x["date"] == iso)
+        hari_ini = [x for x in data.get("planning", []) if x["date"] == iso]  # done ones count too
+        total = sum(menit(x["start"], x.get("end")) for x in hari_ini)
         if total:
             st.markdown(f"⏱️ Total today: **{lama_jam(total)}**")
         if not daftar:
-            st.caption("Nothing planned yet. Add it in Check-in, on the Planning tab.")
+            st.caption("All done for today 🎉" if hari_ini else
+                       "Nothing planned yet. Add it in Check-in, on the Planning tab.")
 
 
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
