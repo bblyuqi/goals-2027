@@ -162,9 +162,14 @@ def mens(key):
     return data["sholat"].get(key, {}).get("mode") == "mens"
 
 
+def libur_saat_mens(h):
+    """Prayer and Quran routines pause during a period."""
+    return h["id"] == SHOLAT_ID or bool(re.search(r"ngaji|qur.?an|tilawah|tadarus|juz", h["nama"], re.IGNORECASE))
+
+
 def ids_hari(key):
     """Daily routines that count on this date: prayer is left out during a period."""
-    return [h["id"] for h in data["habits"] if not (h["id"] == SHOLAT_ID and mens(key))]
+    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))]
 
 
 def habit_pct(mulai, akhir, habit_id=None):
@@ -935,7 +940,7 @@ elif page == "Check-in":
                 save()
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
-        lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID]
+        lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID and not (mens(key) and libur_saat_mens(h))]
         notes = data.get("catatan_rutin", {}).get(key, {})
         for h in lain:
             c1, c2 = st.columns([9, 1], vertical_alignment="center")
@@ -945,15 +950,26 @@ elif page == "Check-in":
                 c1.caption(notes[h["id"]])
             if c2.button("🗒️" if h["id"] in notes else "➕", key=f"nr_{key}_{h['id']}", help="Note"):
                 catatan_rutin(key, h["id"], h["nama"])
+        rencana_hari = [x for x in data.get("planning", []) if x["date"] == key]
+        if rencana_hari:
+            st.markdown("**📝 From Planning**")
+        for i, x in sorted(enumerate(rencana_hari), key=lambda p: p[1]["start"] or "99"):
+            c1, c2 = st.columns([9, 1], vertical_alignment="center")
+            centang = c1.checkbox(" ".join(t for t in (x["start"], x["todo"]) if t), x["done"],
+                                  key=f"ci_{v}_{key}_{i}")
+            link, note = pisah(x.get("link"), x["note"])
+            if link:
+                c2.markdown(f"[🔗]({link})")
+            if note:
+                c1.caption(note)
+            if centang != x["done"]:
+                x["done"] = centang
+                refresh("Updated")
         aktif = set(ids_hari(key))
         if set(baru) != cek & aktif:
             data["log"][key] = baru
             save()
         card("Done", f"{len(baru)}/{len(aktif)}", len(baru) / max(len(aktif), 1))
-        total = sum(
-            menit(e.get("mulai"), e.get("akhir")) for e in data["extra"]
-            if e["jenis"] == "Daily" and e["tanggal"] == key)
-        st.markdown(f"**⏱️ Total time on this date (little wins): {lama(total)}**")
         catatan = st.text_area("Quick note", data["catatan"].get(key, ""), key=f"c_{v}_{key}")
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
@@ -1292,7 +1308,7 @@ elif page == "Progress":
         mulai, akhir = bulan_range(tahun, m)
         hari = [mulai + timedelta(n) for n in range(akhir.day)]
         ids = [h["id"] for h in data["habits"]]
-        z = [[0.5 if h == SHOLAT_ID and mens(d.isoformat()) else
+        z = [[0.5 if mens(d.isoformat()) and h not in ids_hari(d.isoformat()) else
               int(h in data["log"].get(d.isoformat(), [])) for d in hari] for h in ids]
         if ids:
             fig = go.Figure(go.Heatmap(
