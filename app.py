@@ -7,6 +7,9 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.graph_objects as go
+import ast
+import operator
+import re
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -458,20 +461,52 @@ def rp(n):
     return f"Rp {n:,.0f}".replace(",", ".")
 
 
+def angka(n):
+    return f"{n:,.0f}".replace(",", ".")
+
+
+def hitung(teks):
+    """Turn '=11.386.564-150.000' or '3*25000' into a number. None if it is not a valid sum."""
+    t = re.sub(r"rp|=|\s", "", teks.lower())
+    t = re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", t).replace(",", ".")  # thousands separators
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+    def nilai(n):
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in ops:
+            return ops[type(n.op)](nilai(n.left), nilai(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+            return nilai(n.operand) * (-1 if isinstance(n.op, ast.USub) else 1)
+        raise ValueError
+    try:
+        hasil = round(nilai(ast.parse(t or "0", mode="eval").body))
+    except (ValueError, SyntaxError, ZeroDivisionError, OverflowError, RecursionError):
+        return None
+    return hasil if hasil >= 0 else None
+
+
 def tabel(judul, kunci, f, label_total=None, tambah=0):
     """Editable table that saves as soon as a cell changes."""
     st.markdown(f"**{judul}**")
     kolom = ["nama", "rp"] + (["kapan"] if kunci == "goals" else [])
+    tampil = [{**x, "rp": angka(x["rp"])} for x in f[kunci]]
     edit = st.data_editor(
-        pd.DataFrame(f[kunci], columns=kolom), num_rows="dynamic", hide_index=True, use_container_width=True,
-        key=f"fin_{v}_{kunci}", column_config={
+        pd.DataFrame(tampil, columns=kolom, dtype=str), num_rows="dynamic", hide_index=True,
+        use_container_width=True, key=f"fin_{v}_{kunci}", column_config={
             "nama": st.column_config.TextColumn("Item"), "kapan": st.column_config.TextColumn("When"),
-            "rp": st.column_config.NumberColumn("Amount (Rp)", min_value=0, step=1, format="localized")})
-    baru = [{k: (int(x[k]) if pd.notna(x[k]) else 0) if k == "rp" else (x[k] if isinstance(x[k], str) else "")
-             for k in kolom} for x in edit.to_dict("records") if isinstance(x["nama"], str) and x["nama"].strip()]
-    if baru != f[kunci]:
+            "rp": st.column_config.TextColumn("Amount (Rp)")})
+    mentah = [{k: x[k] if isinstance(x[k], str) else "" for k in kolom} for x in edit.to_dict("records")]
+    mentah = [x for x in mentah if x["nama"].strip()]
+    baru, salah = [], None
+    for i, x in enumerate(mentah):
+        n = hitung(x["rp"])
+        if n is None:
+            salah, n = x["rp"], f[kunci][i]["rp"] if i < len(f[kunci]) else 0
+        baru.append({**x, "rp": n})
+    if mentah != tampil:
         data["finance"] = {**f, kunci: baru}
-        refresh("Finance saved")
+        refresh(f"Cannot calculate: {salah}" if salah else "Finance saved")
     if label_total:
         st.markdown(f"{label_total}: **{rp(tambah + sum(x['rp'] for x in baru))}**")
 
@@ -481,7 +516,7 @@ def finance():
     total = sum(x["rp"] for x in f["saving"])
     hutang = sum(x["rp"] for x in f["debt"])
     st.subheader("💰 Finance")
-    st.caption("Click a cell to edit. Changes save automatically.")
+    st.caption("Click a cell to edit. You can type a sum such as =200.000+50.000 (+ - * / and brackets).")
     a, b = st.columns(2)
     with a:
         tabel("✨ Total savings", "saving", f, "Total")
