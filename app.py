@@ -26,6 +26,8 @@ STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
 MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, every day
 MATSURAT_ID = "matsurat"
 MATSURAT_STATUS = {"": "Not yet", "done": "✅ Done"}
+# "belum" counts as answered (the day can be saved) but not as done
+MATSURAT_PILIHAN = {"": "Choose...", "done": "✅ Done", "belum": "❌ Belum"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
 
 st.set_page_config(page_title="My 2027 Goals", page_icon="🍓", layout="wide")
@@ -1079,15 +1081,15 @@ elif page == "Check-in":
                 st.caption("Period day: prayer is not counted, so your percentage won't drop.")
             st.markdown("**Al-Ma'tsurat Pagi & Petang**")
             for kolom, w in zip(st.columns(2), MATSURAT):
-                isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
-                                         index=list(MATSURAT_STATUS).index(isi[w]), key=f"mt_{v}_{key}_{w}")
+                isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
+                                         index=list(MATSURAT_PILIHAN).index(isi[w]), key=f"mt_{v}_{key}_{w}")
             baru_rec = {"mode": mode, **isi}
             # only save once something is chosen, so older ticks are not erased
             if baru_rec != rec and (rec or mode == "mens" or any(isi.values())):
                 data["sholat"][key] = baru_rec
                 cek.discard(SHOLAT_ID)
                 cek.discard(MATSURAT_ID)
-                if all(isi[w] for w in MATSURAT):
+                if all(isi[w] == "done" for w in MATSURAT):
                     cek.add(MATSURAT_ID)
                 if mode == "sholat" and all(isi[w] for w in WAKTU):
                     cek.add(SHOLAT_ID)
