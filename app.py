@@ -357,18 +357,34 @@ def detail_ibadah(key, cek):
             baru["dzikir"], selesai["dzikir"] = isi, all(isi.values())
 
         st.markdown("**📖 Ngaji**")
-        lama = semua.get("ngaji", {})
-        c1, c2, c3 = st.columns([3, 1, 1])
-        no = c1.selectbox("Surat", range(len(SURAT)), index=lama.get("surat"), placeholder="Choose surat",
-                          format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}")
-        if no is not None:
-            pilihan = list(range(1, SURAT[no][1] + 1))
-            sama = lama.get("surat") == no
-            dari = c2.selectbox("From ayat", pilihan, index=lama["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{no}")
-            sampai = c3.selectbox("To ayat", pilihan, index=lama["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{no}")
-            baru["ngaji"], selesai["ngaji"] = {"surat": no, "dari": dari, "sampai": sampai}, sampai >= dari
-            if sampai < dari:
-                st.warning("'To ayat' is smaller than 'From ayat'.")
+        lama = semua.get("ngaji") or []
+        if isinstance(lama, dict):  # older data holds a single surat
+            lama = [lama]
+        n_key = f"ngn_{v}_{key}"
+        jumlah = st.session_state.setdefault(n_key, max(len(lama), 1))
+        isi, hapus = [], None
+        for r in range(jumlah):
+            ada = lama[r] if r < len(lama) else {}
+            c1, c2, c3, c4 = st.columns([6, 2, 2, 1], vertical_alignment="bottom")
+            no = c1.selectbox("Surat", range(len(SURAT)), index=ada.get("surat"), placeholder="Choose surat",
+                              format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}_{r}")
+            if no is not None:
+                pilihan = list(range(1, SURAT[no][1] + 1))
+                sama = ada.get("surat") == no
+                dari = c2.selectbox("From ayat", pilihan, index=ada["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{r}_{no}")
+                sampai = c3.selectbox("To ayat", pilihan, index=ada["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{r}_{no}")
+                isi.append({"surat": no, "dari": dari, "sampai": sampai})
+                if sampai < dari:
+                    st.warning("'To ayat' is smaller than 'From ayat'.")
+            if (no is not None or jumlah > 1) and c4.button("🗑️", key=f"nh_{v}_{key}_{r}", help="Remove this surat"):
+                hapus = r
+        if st.button("➕ Add another surat", key=f"nt_{v}_{key}", disabled=len(isi) < jumlah):
+            st.session_state[n_key] = jumlah + 1
+            st.rerun()
+        if hapus is not None and hapus < len(isi):
+            isi.pop(hapus)
+        if isi:
+            baru["ngaji"], selesai["ngaji"] = isi, all(x["sampai"] >= x["dari"] for x in isi)
         elif lama:
             baru.pop("ngaji", None)
             selesai["ngaji"] = False
@@ -389,6 +405,8 @@ def detail_ibadah(key, cek):
                     cek.add(i) if beres else cek.discard(i)
         data["log"][key] = list(cek)
         save()
+    if not mens(key) and hapus is not None:
+        refresh("Surat removed")
 
 
 def tahap():
