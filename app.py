@@ -558,11 +558,12 @@ def lama_jam(m):
 def pisah(*bagian):
     """Split text into (link, note): the first web address is the link, everything else is the note."""
     teks = " ".join(b.strip() for b in bagian if isinstance(b, str) and b.strip())
-    cocok = re.search(r"(https?://|www\.)\S+", teks, re.IGNORECASE)
+    cocok = re.search(r"(?:https?://|www\.)\S+|(?<![\w@.])(?:[\w-]+\.)+(?:com|id|org|net|co|io|ly|gl|be|me|app|link|info|ai)\b(?:[/?]\S*)?",
+                      teks, re.IGNORECASE)
     if not cocok:
         return "", teks
     link = cocok.group()
-    if link.lower().startswith("www."):
+    if not link.lower().startswith(("http://", "https://")):
         link = "https://" + link
     return link, (teks[:cocok.start()] + teks[cocok.end():]).strip()
 
