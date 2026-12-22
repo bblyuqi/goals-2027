@@ -551,21 +551,34 @@ def teks_jam(x):
     return cocok.group() if cocok else ""
 
 
+def pisah(*bagian):
+    """Split text into (link, note): the first web address is the link, everything else is the note."""
+    teks = " ".join(b.strip() for b in bagian if isinstance(b, str) and b.strip())
+    cocok = re.search(r"(https?://|www\.)\S+", teks, re.IGNORECASE)
+    if not cocok:
+        return "", teks
+    link = cocok.group()
+    if link.lower().startswith("www."):
+        link = "https://" + link
+    return link, (teks[:cocok.start()] + teks[cocok.end():]).strip()
+
+
 def planning():
     st.caption("Type the to do first, then fill in the rest. Changes save automatically.")
     lama = data.get("planning", [])
     tampil = [{"date": date.fromisoformat(x["date"]), "todo": x["todo"],
                "start": datetime.strptime(x["start"], "%H:%M").time() if x["start"] else None,
                "end": datetime.strptime(x["end"], "%H:%M").time() if x.get("end") else None,
-               "note": x["note"], "done": x["done"]} for x in lama]
+               **dict(zip(("link", "note"), pisah(x.get("link"), x["note"]))), "done": x["done"]} for x in lama]
     edit = st.data_editor(
-        pd.DataFrame(tampil, columns=["date", "todo", "start", "end", "note", "done"]), num_rows="dynamic",
+        pd.DataFrame(tampil, columns=["date", "todo", "start", "end", "link", "note", "done"]), num_rows="dynamic",
         hide_index=True, use_container_width=True, key=f"plan_in_{v}", column_config={
             "date": st.column_config.DateColumn("Date", default=today, format="DD/MM/YYYY"),
             "todo": st.column_config.TextColumn("To do", width="large"),
             "start": st.column_config.TimeColumn("Start", format="HH:mm"),
             "end": st.column_config.TimeColumn("End", format="HH:mm"),
-            "note": st.column_config.TextColumn("Link access / note", width="large"),
+            "link": st.column_config.LinkColumn("Link", width="medium"),
+            "note": st.column_config.TextColumn("Note", width="large"),
             "done": st.column_config.CheckboxColumn("Done", default=False)})
     baru = []
     for x in edit.to_dict("records"):
@@ -574,7 +587,7 @@ def planning():
         baru.append({"date": teks_tanggal(x["date"]),
                      "todo": x["todo"].strip(), "start": teks_jam(x["start"]),
                      "end": teks_jam(x["end"]),
-                     "note": x["note"].strip() if isinstance(x["note"], str) else "",
+                     **dict(zip(("link", "note"), pisah(x["link"], x["note"]))),
                      "done": bool(x["done"]) if pd.notna(x["done"]) else False})
     if baru != lama:
         data["planning"] = baru
@@ -592,10 +605,11 @@ def hari_ini_dashboard():
         for i, x in sorted(enumerate(daftar), key=lambda p: p[1]["start"] or "99"):
             waktu = "-".join(t for t in (x["start"], x.get("end", "")) if t)
             centang = st.checkbox(f"{waktu} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
-            if x["note"].startswith(("http://", "https://")):
-                st.link_button("🔗 Open link", x["note"])
-            elif x["note"]:
-                st.caption(x["note"])
+            link, note = pisah(x.get("link"), x["note"])
+            if link:
+                st.link_button("🔗 Open link", link)
+            if note:
+                st.caption(note)
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
