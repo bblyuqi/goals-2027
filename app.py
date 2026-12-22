@@ -540,6 +540,54 @@ def finance():
         tabel("Debt", "debt", f, "Total")
 
 
+def planning():
+    st.caption("Type the to do first, then fill in the rest. Changes save automatically.")
+    lama = data.get("planning", [])
+    tampil = [{"date": date.fromisoformat(x["date"]), "todo": x["todo"],
+               "start": datetime.strptime(x["start"], "%H:%M").time() if x["start"] else None,
+               "note": x["note"], "done": x["done"]} for x in lama]
+    edit = st.data_editor(
+        pd.DataFrame(tampil, columns=["date", "todo", "start", "note", "done"]), num_rows="dynamic",
+        hide_index=True, use_container_width=True, key=f"plan_in_{v}", column_config={
+            "date": st.column_config.DateColumn("Date", default=today, format="DD/MM/YYYY"),
+            "todo": st.column_config.TextColumn("To do", width="large"),
+            "start": st.column_config.TimeColumn("Start", format="HH:mm"),
+            "note": st.column_config.TextColumn("Link access / note", width="large"),
+            "done": st.column_config.CheckboxColumn("Done", default=False)})
+    baru = []
+    for x in edit.to_dict("records"):
+        if not (isinstance(x["todo"], str) and x["todo"].strip()):
+            continue
+        baru.append({"date": (x["date"] if pd.notna(x["date"]) else today).isoformat()[:10],
+                     "todo": x["todo"].strip(), "start": jam(x["start"]) if pd.notna(x["start"]) else "",
+                     "note": x["note"].strip() if isinstance(x["note"], str) else "",
+                     "done": bool(x["done"]) if pd.notna(x["done"]) else False})
+    if baru != lama:
+        data["planning"] = baru
+        refresh("Planning saved")
+
+
+def hari_ini_dashboard():
+    kiri, kanan = st.columns(2)
+    with kiri.container(border=True, height=260):
+        st.subheader("📌 Today focus")
+        st.markdown(f"### {focus_today(today)}")
+    with kanan.container(border=True, height=260):
+        st.subheader("📝 What to do")
+        daftar = [x for x in data.get("planning", []) if x["date"] == today.isoformat()]
+        for i, x in sorted(enumerate(daftar), key=lambda p: p[1]["start"] or "99"):
+            centang = st.checkbox(f"{x['start']} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
+            if x["note"].startswith(("http://", "https://")):
+                st.link_button("🔗 Open link", x["note"])
+            elif x["note"]:
+                st.caption(x["note"])
+            if centang != x["done"]:
+                x["done"] = centang
+                refresh("Updated")
+        if not daftar:
+            st.caption("Nothing planned for today. Add it in Check-in, on the Planning tab.")
+
+
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
 PROMPTS = {
     "syukur": "🌷 Today I'm grateful for...",
@@ -719,6 +767,7 @@ if page == "Dashboard":
     countdown()
     plan, recap = st.tabs(["🎯 Overview", "📊 Quarter Recap"])
     with plan:
+        hari_ini_dashboard()
         codes = list(data["goals"])
         hari_ini = data["log"].get(today.isoformat(), [])
         ids = ids_hari(today.isoformat())
@@ -792,7 +841,9 @@ if page == "Dashboard":
             st.caption("Nothing ticked yet.")
 
 elif page == "Check-in":
-    daily, monthly, quarterly = st.tabs(["☀️ Daily", "🗓️ Monthly", "🌸 Quarterly"])
+    daily, rencana, monthly, quarterly = st.tabs(["☀️ Daily", "📝 Planning", "🗓️ Monthly", "🌸 Quarterly"])
+    with rencana:
+        planning()
     with daily:
         tgl = st.date_input("Date", today, max_value=today, format="DD/MM/YYYY")
         key = tgl.isoformat()
@@ -1281,6 +1332,7 @@ else:  # Backup
             for f in ("log", "catatan", "extra", "jurnal", "checks", "sholat", "waktu", "cpns"):
                 baru[f] = data[f]
             baru["finance"] = data.get("finance", {})
+            baru["planning"] = data.get("planning", [])
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
