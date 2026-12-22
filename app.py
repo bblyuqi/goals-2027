@@ -741,16 +741,59 @@ elif page == "CPNS":
         refresh("Schedule updated")
     if admin == "Not passed":
         st.warning("Cek masa sanggah (9-11 Jan 2027) kalau menurutmu ada kekeliruan.")
-    st.info(f"**Today:** {focus_today(today)}")
+    kotak = st.container()
     sisa = (tgl_ujian("skd", "2027-02-02") - today).days
-    if sisa >= 0 and admin != "Not passed":
-        st.caption(f"{sisa} days to SKD" + ("" if c.get("skd") else " (assuming 2 Feb, the earliest date)"))
+    gaya = f"border:2px solid {PINK};border-radius:16px;padding:18px;text-align:center;min-height:150px"
+    with kotak:
+        kiri, kanan = st.columns(2)
+        kiri.markdown(f'<div style="{gaya}">📌 Today<br><span style="font-size:1.5rem;font-weight:700">'
+                      f'{html.escape(focus_today(today))}</span></div>', unsafe_allow_html=True)
+        if sisa >= 0 and admin != "Not passed":
+            ket = "" if c.get("skd") else "assuming 2 Feb, the earliest date"
+            kanan.markdown(f'<div style="{gaya}">⏳ Countdown<br><span style="font-size:2.6rem;font-weight:800;'
+                           f'color:{PINK}">{sisa} days</span><br>to SKD<br><small>{ket}</small></div>',
+                           unsafe_allow_html=True)
 
-    jadwal, materi, proses = st.tabs(["🗓️ Next 14 days", "📚 Materials", "🚩 Timeline"])
+    jadwal, tryout, materi, proses = st.tabs(["🗓️ Next 14 days", "📈 Tryout", "📚 Materials", "🚩 Timeline"])
     with jadwal:
         hari = [today + timedelta(n) for n in range(14)]
         st.dataframe(pd.DataFrame({"Date": [f"{x:%a}, {x.day} {BULAN[x.month-1]}" for x in hari],
                                    "Plan": [focus_today(x) for x in hari]}), hide_index=True)
+    with tryout:
+        batas = {"TWK": (65, 150), "TIU": (80, 175), "TKP": (166, 225)}  # formasi umum: (passing, max)
+        hasil = sorted(c.get("tryout", []), key=lambda x: x["tanggal"])
+        st.caption("Passing grade formasi umum: TWK 65, TIU 80, TKP 166 (total 311 of 550)")
+        with st.form(f"to_{v}"):
+            kol = st.columns(4)
+            tgl = kol[0].date_input("Date", today, format="DD/MM/YYYY")
+            nilai = {n: k.number_input(n, 0, maks, 0, step=1) for k, (n, (_, maks)) in zip(kol[1:], batas.items())}
+            if st.form_submit_button("Save tryout score", type="primary"):
+                entri = {"id": f"to{datetime.now():%y%m%d%H%M%S%f}", "tanggal": tgl.isoformat(), **nilai}
+                data["cpns"] = {**c, "tryout": hasil + [entri]}
+                refresh("Tryout saved")
+        if hasil:
+            akhir = hasil[-1]
+            for k, (n, (lulus, _)) in zip(st.columns(3), batas.items()):
+                k.metric(f"Latest {n}", akhir[n], f"{akhir[n] - lulus:+d} vs passing")
+            label_x = [f"#{i} ({x['tanggal'][8:]}/{x['tanggal'][5:7]})" for i, x in enumerate(hasil, 1)]
+            st.markdown("**Total score progress**")
+            skor = [sum(x[n] for n in batas) for x in hasil]
+            fig = go.Figure(go.Bar(x=label_x, y=skor, marker_color=MATCHA, text=skor, textposition="outside"))
+            fig.add_hline(y=311, line_dash="dash", line_color=PINK, annotation_text="Passing total 311")
+            fig.update_layout(height=300, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="rgba(0,0,0,0)",
+                              plot_bgcolor="rgba(0,0,0,0)", font=dict(color=INK))
+            fig.update_yaxes(range=[0, 580])
+            st.plotly_chart(fig, config={"displayModeBar": False})
+            tabel = pd.DataFrame([{"Date": x["tanggal"], **{n: x[n] for n in batas},
+                                   "Total": sum(x[n] for n in batas),
+                                   "Passed all": "✅" if all(x[n] >= batas[n][0] for n in batas) else "Not yet"}
+                                  for x in hasil])
+            st.dataframe(tabel, hide_index=True)
+            if st.button("Delete latest entry"):
+                data["cpns"] = {**c, "tryout": hasil[:-1]}
+                refresh("Entry deleted")
+        else:
+            st.info("No tryout yet. Your first one is the starting point, a low score is fine.")
     with materi:
         sudah = set(c.get("materi", []))
         pilih = []
