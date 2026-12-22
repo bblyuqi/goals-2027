@@ -226,6 +226,21 @@ def tgl_ujian(nama, awal):
     return date.fromisoformat(data["cpns"].get(nama) or awal)
 
 
+@st.dialog("📝 Study note")
+def catatan_belajar(hari):
+    d = date.fromisoformat(hari)
+    st.markdown(f"**{d:%A}, {d.day} {BULAN[d.month-1]} {d.year}**: {focus_today(d)}")
+    notes = dict(data["cpns"].get("notes", {}))
+    teks = st.text_area("Your notes", notes.get(hari, ""), height=220, key=f"note_{v}_{hari}")
+    if st.button("Save note", type="primary", key=f"save_note_{hari}"):
+        if teks.strip():
+            notes[hari] = teks.strip()
+        else:
+            notes.pop(hari, None)
+        data["cpns"] = {**data["cpns"], "notes": notes}
+        refresh("Note saved")
+
+
 def tahap():
     """Result of each stage. A stage stays locked (None) until the one before it is passed."""
     c = data["cpns"]
@@ -785,8 +800,24 @@ elif page == "CPNS":
     with jadwal:
         sampai = max(tgl_ujian("skb", "2027-03-30"), today + timedelta(13))
         hari = [today + timedelta(n) for n in range((sampai - today).days + 1)]
-        st.dataframe(pd.DataFrame({"Date": [f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}" for x in hari],
-                                   "Plan": [focus_today(x) for x in hari]}), hide_index=True, height=500)
+        notes = c.get("notes", {})
+        lebar = [2, 6, 1]
+        for kolom, judul in zip(st.columns(lebar), ["Date", "Plan", "Note"]):
+            kolom.markdown(f"**{judul}**")
+        with st.container(height=500):
+            for x in hari:
+                iso = x.isoformat()
+                c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                c1.write(f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}")
+                c2.write(focus_today(x))
+                if c3.button("🗒️" if iso in notes else "➕", key=f"nb_{iso}", help="Note"):
+                    catatan_belajar(iso)
+        lama_notes = sorted((k for k in notes if k < today.isoformat()), reverse=True)
+        if lama_notes:
+            with st.expander(f"Notes from past days ({len(lama_notes)})"):
+                for k in lama_notes:
+                    if st.button(f"🗒️ {k[8:]} {BULAN[int(k[5:7])-1]}: {notes[k][:60]}", key=f"old_{k}"):
+                        catatan_belajar(k)
     with tryout:
         batas = {"TWK": (65, 150), "TIU": (80, 175), "TKP": (166, 225)}  # formasi umum: (passing, max)
         hasil = sorted(c.get("tryout", []), key=lambda x: x["tanggal"])
