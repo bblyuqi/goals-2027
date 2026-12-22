@@ -872,18 +872,19 @@ elif page == "CPNS":
         rek = c.get("rekomendasi", {})
         for tab, (grup, isi) in zip(st.tabs(list(MATERI)), MATERI.items()):
             with tab:
+                daftar = rek.get(grup, [{"nama": q, "link": yt(q)} for q in REKOMENDASI[grup]])
+                st.markdown("**🔗 Recommended material**")
+                for i in range(0, len(daftar), 4):  # 4 side by side, then a new row
+                    for kolom, x in zip(st.columns(4), daftar[i:i + 4]):
+                        if x["link"].startswith(("http://", "https://")):
+                            kolom.link_button(x["nama"] or x["link"], x["link"], use_container_width=True)
+                        else:
+                            kolom.write(f"{x['nama']} {x['link']}")
                 n = sum(f"{grup}|{m}" in sudah for m in isi)
                 st.progress(n / len(isi), text=f"**{grup}: {n}/{len(isi)}**")
                 for m in isi:
                     if st.checkbox(m, f"{grup}|{m}" in sudah, key=f"m_{v}_{grup}_{m}"):
                         pilih.append(f"{grup}|{m}")
-                daftar = rek.get(grup, [{"nama": q, "link": yt(q)} for q in REKOMENDASI[grup]])
-                st.markdown("**🔗 Recommended material**")
-                for x in daftar:
-                    if x["link"].startswith(("http://", "https://")):
-                        st.link_button(x["nama"] or x["link"], x["link"])
-                    else:
-                        st.write(f"{x['nama']} {x['link']}")
                 with st.expander("✏️ Edit recommendations"):
                     edit = st.data_editor(pd.DataFrame(daftar, columns=["nama", "link"]), num_rows="dynamic",
                                           hide_index=True, key=f"rek_{v}_{grup}", column_config={
