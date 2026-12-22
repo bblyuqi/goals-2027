@@ -622,9 +622,10 @@ def hari_ini_dashboard():
             d = date.fromisoformat(x["date"])
             link = pisah(x.get("link"), x["note"])[0].replace("(", "%28").replace(")", "%29")
             teks = " ".join(t for t in (f"**{d.day} {BULAN[d.month-1]}**,", x["start"], x["todo"]) if t)
+            kol_teks, kol_link = st.columns([9, 1], vertical_alignment="center")
+            centang = kol_teks.checkbox(teks, x["done"], key=f"td_{v}_{i}")
             if link:
-                teks += f"  [🔗]({link})"  # short link: just the icon
-            centang = st.checkbox(teks, x["done"], key=f"td_{v}_{i}")
+                kol_link.markdown(f"[🔗]({link})")  # outside the checkbox so it always shows
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
