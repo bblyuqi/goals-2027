@@ -545,13 +545,15 @@ def planning():
     lama = data.get("planning", [])
     tampil = [{"date": date.fromisoformat(x["date"]), "todo": x["todo"],
                "start": datetime.strptime(x["start"], "%H:%M").time() if x["start"] else None,
+               "end": datetime.strptime(x["end"], "%H:%M").time() if x.get("end") else None,
                "note": x["note"], "done": x["done"]} for x in lama]
     edit = st.data_editor(
-        pd.DataFrame(tampil, columns=["date", "todo", "start", "note", "done"]), num_rows="dynamic",
+        pd.DataFrame(tampil, columns=["date", "todo", "start", "end", "note", "done"]), num_rows="dynamic",
         hide_index=True, use_container_width=True, key=f"plan_in_{v}", column_config={
             "date": st.column_config.DateColumn("Date", default=today, format="DD/MM/YYYY"),
             "todo": st.column_config.TextColumn("To do", width="large"),
             "start": st.column_config.TimeColumn("Start", format="HH:mm"),
+            "end": st.column_config.TimeColumn("End", format="HH:mm"),
             "note": st.column_config.TextColumn("Link access / note", width="large"),
             "done": st.column_config.CheckboxColumn("Done", default=False)})
     baru = []
@@ -560,6 +562,7 @@ def planning():
             continue
         baru.append({"date": (x["date"] if pd.notna(x["date"]) else today).isoformat()[:10],
                      "todo": x["todo"].strip(), "start": jam(x["start"]) if pd.notna(x["start"]) else "",
+                     "end": jam(x["end"]) if pd.notna(x["end"]) else "",
                      "note": x["note"].strip() if isinstance(x["note"], str) else "",
                      "done": bool(x["done"]) if pd.notna(x["done"]) else False})
     if baru != lama:
@@ -576,7 +579,8 @@ def hari_ini_dashboard():
         st.markdown("**📝 What to do**")
         daftar = [x for x in data.get("planning", []) if x["date"] == today.isoformat()]
         for i, x in sorted(enumerate(daftar), key=lambda p: p[1]["start"] or "99"):
-            centang = st.checkbox(f"{x['start']} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
+            waktu = "-".join(t for t in (x["start"], x.get("end", "")) if t)
+            centang = st.checkbox(f"{waktu} {x['todo']}".strip(), x["done"], key=f"td_{v}_{i}")
             if x["note"].startswith(("http://", "https://")):
                 st.link_button("🔗 Open link", x["note"])
             elif x["note"]:
