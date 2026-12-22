@@ -619,10 +619,11 @@ def hari_ini_dashboard():
         daftar = [x for x in data.get("planning", []) if x["date"] >= iso or not x["done"]]
         for i, x in sorted(enumerate(daftar), key=lambda p: (p[1]["date"], p[1]["start"] or "99")):
             d = date.fromisoformat(x["date"])
-            centang = st.checkbox(f"{d.day} {BULAN[d.month-1]}  {x['todo']}", x["done"], key=f"td_{v}_{i}")
-            link = pisah(x.get("link"), x["note"])[0]
+            link = pisah(x.get("link"), x["note"])[0].replace("(", "%28").replace(")", "%29")
+            teks = " ".join(t for t in (f"**{d.day} {BULAN[d.month-1]}**,", x["start"], x["todo"]) if t)
             if link:
-                st.markdown(f"&emsp;&emsp;<{link}>")  # indented, under the item
+                teks += f"  [🔗]({link})"  # short link: just the icon
+            centang = st.checkbox(teks, x["done"], key=f"td_{v}_{i}")
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
