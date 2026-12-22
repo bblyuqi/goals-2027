@@ -94,7 +94,7 @@ def data_awal():
             for t in items:
                 tasks.append({"id": f"t{len(tasks)}", "goal": code, "q": q, "task": t, "done": False})
     habits = [{"id": i, "nama": n, "goal": g} for i, n, g in HABITS]
-    return {"goals": goals, "krs": krs, "tasks": tasks, "habits": habits, "log": {}, "catatan": {}, "extra": [], "jurnal": {}, "checks": {}, "sholat": {},
+    return {"goals": goals, "krs": krs, "tasks": tasks, "habits": habits, "log": {}, "catatan": {}, "extra": [], "jurnal": {}, "checks": {}, "sholat": {}, "waktu": {}, "cpns": {},
             "routines": routines_awal(), "plan_version": 2}
 
 
@@ -105,6 +105,8 @@ def load():
         d.setdefault("jurnal", {})
         d.setdefault("checks", {})
         d.setdefault("sholat", {})
+        d.setdefault("waktu", {})
+        d.setdefault("cpns", {})
         d.setdefault("routines", routines_awal())
         for n, t in enumerate(d["tasks"]):
             t.setdefault("id", f"old-t{n}")
@@ -200,13 +202,69 @@ def quarter_recap(i):
     return achieved, tasks
 
 
+TIMELINE = [  # (stage, start, end)
+    ("Pengumuman lowongan", "2026-11-25", "2026-12-09"), ("Pendaftaran", "2026-11-27", "2026-12-21"),
+    ("Hasil seleksi administrasi", "2027-01-05", "2027-01-08"), ("Masa sanggah administrasi", "2027-01-09", "2027-01-11"),
+    ("Pasca sanggah administrasi", "2027-01-14", "2027-01-16"), ("Jadwal SKD", "2027-01-27", "2027-02-01"),
+    ("Pelaksanaan SKD", "2027-02-02", "2027-02-21"), ("Hasil SKD", "2027-03-01", "2027-03-07"),
+    ("Jadwal SKB", "2027-03-24", "2027-03-29"), ("SKB CAT", "2027-03-30", "2027-04-06"),
+    ("SKB tambahan (non CAT)", "2027-04-03", "2027-04-12"), ("Pra sanggah hasil akhir", "2027-04-15", "2027-04-20"),
+    ("Masa sanggah hasil akhir", "2027-04-21", "2027-04-23"), ("Pasca sanggah hasil akhir", "2027-04-29", "2027-05-02"),
+    ("Pengisian DRH", "2027-05-03", "2027-05-17"),
+]
+MATERI = {
+    "TWK": ["Pancasila", "UUD 1945", "NKRI & Bhinneka Tunggal Ika", "Nasionalisme & integritas", "Bela negara", "Bahasa Indonesia"],
+    "TIU": ["Verbal: analogi, silogisme, analitis", "Hitungan & deret", "Perbandingan & soal cerita", "Figural"],
+    "TKP": ["Pelayanan publik", "Jejaring kerja & sosial budaya", "TIK & profesionalisme", "Anti radikalisme"],
+    "SKB": ["Tugas jabatan Statistisi", "Statistika deskriptif", "Peluang & distribusi", "Sampling & survei",
+            "Inferensi & uji hipotesis", "Regresi & deret waktu", "Pengolahan & penyajian data"],
+}
+
+
+def tgl_ujian(nama, awal):
+    """Own exam date if filled in, otherwise the first day of the official window."""
+    return date.fromisoformat(data["cpns"].get(nama) or awal)
+
+
+def cpns_sesi(d):
+    """CPNS session for a date, or None on Sundays and when there is nothing left to prepare."""
+    skd, skb = tgl_ujian("skd", "2027-02-02"), tgl_ujian("skb", "2027-03-30")
+    if data["cpns"].get("admin") == "Not passed" or d > skb or d.weekday() == 6:
+        return None
+    if d == skd:
+        return "SKD exam day 💪"
+    if d > skd or d == skb:
+        return "SKB exam day 💪" if d == skb else ["SKB: materi", "SKB: latihan soal"][d.weekday() % 2]
+    if (skd - d).days <= 7:
+        return ["SKD: tryout", "SKD: bahas soal yang salah"][d.weekday() % 2]
+    sesi = ["TWK", "TIU", "SKB", "TKP", "SKB", "Tryout SKD + review"][d.weekday()]
+    fase = "materi dasar" if d < date(2027, 1, 11) else "latihan soal"
+    return sesi if "Tryout" in sesi else f"{sesi}: {fase}"
+
+
 def focus_today(d):
-    wd = d.weekday()
-    if d <= date(YEAR, 4, 12):  # exam season comes first
-        plan = ["CPNS exam prep", "English", "CPNS exam prep", "Coding", "CPNS exam prep", "CPNS tryout", "Rest day"]
-    else:
-        plan = ["English", "Coding", "English", "Coding", "Career / MT prep", "Read a book", "Rest day"]
-    return plan[wd]
+    if d.weekday() == 6:
+        return "Other learning first (coding / reading). CPNS only if you still have energy"
+    sesi = cpns_sesi(d)
+    if sesi is None:
+        return ["English", "Coding", "English", "Coding", "Career / MT prep", "Read a book"][d.weekday()]
+    return f"CPNS, {sesi} + English 15-30 min"
+
+
+def menit(mulai, akhir):
+    """Minutes between two HH:MM strings (also works past midnight)."""
+    if not (mulai and akhir):
+        return 0
+    (a, b), (c, d) = (map(int, x.split(":")) for x in (mulai, akhir))
+    return ((c * 60 + d) - (a * 60 + b)) % 1440
+
+
+def lama(m):
+    return f"{m // 60} jam {m % 60} menit"
+
+
+def jam(x):
+    return x.strftime("%H:%M") if x else ""
 
 
 def countdown():
@@ -277,6 +335,8 @@ def daftar_wins(items, hapus=False):
         with st.container(border=True):
             st.markdown(f"**{e['judul']}**")
             st.caption(f"{e['jenis']} · {periode(e)} · {nama_area(e['area'])}")
+            if menit(e.get("mulai"), e.get("akhir")):
+                st.caption(f"⏱️ {e['mulai']}-{e['akhir']}, {lama(menit(e['mulai'], e['akhir']))}")
             if e["cerita"]:
                 st.write(e["cerita"])
             if hapus and st.button("Delete", key=f"del_{v}_{e['id']}"):
@@ -292,6 +352,9 @@ def tambahan(jenis, awal):
         a, b = st.columns(2)
         area = a.selectbox("Area", list(AREAS) + ["XX"], format_func=nama_area, key=f"wa_{v}_{jenis}_{awal}")
         tgl = b.date_input("Date", awal, format="DD/MM/YYYY", key=f"wt_{v}_{jenis}_{awal}")
+        c, d = st.columns(2)
+        mulai = c.time_input("Start", None, step=300, key=f"wm_{v}_{jenis}_{awal}")
+        akhir = d.time_input("End", None, step=300, key=f"we_{v}_{jenis}_{awal}")
         cerita = st.text_area("Short story (optional)", key=f"wc_{v}_{jenis}_{awal}")
         if st.form_submit_button("Save to the jar 🫙", type="primary"):
             if not judul.strip():
@@ -299,7 +362,8 @@ def tambahan(jenis, awal):
             else:
                 data["extra"].append({"id": f"w{datetime.now():%y%m%d%H%M%S%f}", "jenis": jenis,
                                       "tanggal": tgl.isoformat(), "judul": judul.strip(),
-                                      "area": area, "cerita": cerita.strip()})
+                                      "area": area, "cerita": cerita.strip(),
+                                      "mulai": jam(mulai), "akhir": jam(akhir)})
                 refresh("Yay, one win saved!")
     wins = [e for e in data["extra"] if e["jenis"] == jenis]
     if wins:
@@ -477,7 +541,7 @@ st.markdown(f'<div class="hero"><h1>🍓 My {YEAR} Goals 🍵</h1><p>{info}</p><
 
 
 # ---------- pages ----------
-ICONS = {"Dashboard": "🏠", "Check-in": "✅", "Goals & Key Results": "🎯", "Action Plan": "🗓️",
+ICONS = {"Dashboard": "🏠", "Check-in": "✅", "CPNS": "📝", "Goals & Key Results": "🎯", "Action Plan": "🗓️",
          "Progress": "📈", "Journal": "📔", "Backup": "💾"}
 page = st.radio("Menu", list(ICONS), horizontal=True, label_visibility="collapsed", key="menu",
                 format_func=lambda x: f"{ICONS[x]} {x}")
@@ -587,17 +651,33 @@ elif page == "Check-in":
                 data["log"][key] = list(cek)
                 save()
         st.markdown("**Other routines**")
-        cols = st.columns(2)
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
         lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID]
-        for n, h in enumerate(lain):
-            if cols[n % 2].checkbox(h["nama"], value=h["id"] in cek, key=f"h_{v}_{key}_{h['id']}"):
+        waktu = dict(data["waktu"].get(key, {}))
+        for h in lain:
+            c1, c2, c3 = st.columns([3, 1, 1], vertical_alignment="bottom")
+            if c1.checkbox(h["nama"], value=h["id"] in cek, key=f"h_{v}_{key}_{h['id']}"):
                 baru.append(h["id"])
+            lalu = waktu.get(h["id"], ["", ""])
+            isi = [jam(k.time_input(t, datetime.strptime(x, "%H:%M").time() if x else None, step=300,
+                                    key=f"{t}_{v}_{key}_{h['id']}"))
+                   for k, t, x in zip((c2, c3), ("Start", "End"), lalu)]
+            if any(isi):
+                waktu[h["id"]] = isi
+            else:
+                waktu.pop(h["id"], None)
+        if waktu != data["waktu"].get(key, {}):
+            data["waktu"][key] = waktu
+            save()
         aktif = set(ids_hari(key))
         if set(baru) != cek & aktif:
             data["log"][key] = baru
             save()
         card("Done", f"{len(baru)}/{len(aktif)}", len(baru) / max(len(aktif), 1))
+        total = sum(menit(*x) for x in waktu.values()) + sum(
+            menit(e.get("mulai"), e.get("akhir")) for e in data["extra"]
+            if e["jenis"] == "Daily" and e["tanggal"] == key)
+        st.markdown(f"**⏱️ Total time on this date (routines + little wins): {lama(total)}**")
         catatan = st.text_area("Quick note", data["catatan"].get(key, ""), key=f"c_{v}_{key}")
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
@@ -645,6 +725,49 @@ elif page == "Check-in":
             else:
                 data["routines"][jenis.lower()] = hasil
             refresh("Routines updated")
+
+elif page == "CPNS":
+    c = data["cpns"]
+    opsi = ["Waiting", "Passed", "Not passed"]
+    a, b, d = st.columns(3)
+    admin = a.selectbox("Administration result", opsi, index=opsi.index(c.get("admin", "Waiting")), key=f"adm_{v}")
+    skd = b.date_input("My SKD date", date.fromisoformat(c["skd"]) if c.get("skd") else None,
+                       format="DD/MM/YYYY", key=f"skd_{v}")
+    skb = d.date_input("My SKB date", date.fromisoformat(c["skb"]) if c.get("skb") else None,
+                       format="DD/MM/YYYY", key=f"skb_{v}")
+    baru = {**c, "admin": admin, "skd": skd.isoformat() if skd else "", "skb": skb.isoformat() if skb else ""}
+    if baru != {"admin": "Waiting", "skd": "", "skb": "", **c}:
+        data["cpns"] = baru
+        refresh("Schedule updated")
+    if admin == "Not passed":
+        st.warning("Cek masa sanggah (9-11 Jan 2027) kalau menurutmu ada kekeliruan.")
+    st.info(f"**Today:** {focus_today(today)}")
+    sisa = (tgl_ujian("skd", "2027-02-02") - today).days
+    if sisa >= 0 and admin != "Not passed":
+        st.caption(f"{sisa} days to SKD" + ("" if c.get("skd") else " (assuming 2 Feb, the earliest date)"))
+
+    jadwal, materi, proses = st.tabs(["🗓️ Next 14 days", "📚 Materials", "🚩 Timeline"])
+    with jadwal:
+        hari = [today + timedelta(n) for n in range(14)]
+        st.dataframe(pd.DataFrame({"Date": [f"{x:%a}, {x.day} {BULAN[x.month-1]}" for x in hari],
+                                   "Plan": [focus_today(x) for x in hari]}), hide_index=True)
+    with materi:
+        sudah = set(c.get("materi", []))
+        pilih = []
+        for grup, isi in MATERI.items():
+            n = sum(f"{grup}|{m}" in sudah for m in isi)
+            st.progress(n / len(isi), text=f"**{grup}: {n}/{len(isi)}**")
+            for m in isi:
+                if st.checkbox(m, f"{grup}|{m}" in sudah, key=f"m_{v}_{grup}_{m}"):
+                    pilih.append(f"{grup}|{m}")
+        if set(pilih) != sudah:
+            data["cpns"] = {**data["cpns"], "materi": pilih}
+            refresh("Progress saved")
+    with proses:
+        for nama, mulai, akhir in TIMELINE:
+            m, k = date.fromisoformat(mulai), date.fromisoformat(akhir)
+            ikon = "✅" if today > k else "🟡" if today >= m else "🕒"
+            st.markdown(f"{ikon} **{nama}**: {m.day} {BULAN[m.month-1]} - {k.day} {BULAN[k.month-1]} {k.year}")
 
 elif page == "Goals & Key Results":
     mode = st.radio("View", ["📋 Plan table", "✏️ Update progress"], horizontal=True, key="goal_view")
@@ -849,7 +972,7 @@ else:  # Backup
                  "replaced. Journal, Little Wins and daily history are kept. Download a backup first.")
         if st.checkbox("I have downloaded a backup") and st.button("Switch now"):
             baru = data_awal()
-            for f in ("log", "catatan", "extra", "jurnal", "checks", "sholat"):
+            for f in ("log", "catatan", "extra", "jurnal", "checks", "sholat", "waktu", "cpns"):
                 baru[f] = data[f]
             data = baru
             refresh("Switched to the new plan")
@@ -861,6 +984,8 @@ else:  # Backup
             baru.setdefault("jurnal", {})
             baru.setdefault("checks", {})
             baru.setdefault("sholat", {})
+            baru.setdefault("waktu", {})
+            baru.setdefault("cpns", {})
             baru.setdefault("routines", routines_awal())
             assert set(data_awal()) <= set(baru)
         except Exception:
