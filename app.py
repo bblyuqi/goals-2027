@@ -443,6 +443,72 @@ def tambahan(jenis, awal):
             daftar_wins(wins, hapus=True)
 
 
+FINANCE_AWAL = {
+    "saving": [{"nama": "Krom", "rp": 11386564}, {"nama": "JAGO", "rp": 200000}, {"nama": "CASH", "rp": 200000}],
+    "aset": [{"nama": "Cincin", "rp": 3820000}, {"nama": "Investment", "rp": 0}],
+    "goals": [{"nama": "HP IP 15 (basic/pro)", "rp": 11000000, "kapan": "Feb'27"},
+              {"nama": "Laptop", "rp": 10000000, "kapan": "Des'27"},
+              {"nama": "Tabungan", "rp": 50000000, "kapan": "Des'27"}],
+    "debt": [{"nama": "Ayah", "rp": 1500000}],
+    "buffer": 182196, "target": 25000000, "kapan": "Feb'27",
+}
+
+
+def rp(n):
+    return f"Rp {n:,.0f}".replace(",", ".")
+
+
+def tabel(judul, baris, total=None):
+    st.markdown(f"**{judul}**")
+    isi = [{"Item": x["nama"], "Amount": rp(x["rp"]), **({"When": x["kapan"]} if "kapan" in x else {})} for x in baris]
+    if total:
+        isi.append({"Item": total, "Amount": rp(sum(x["rp"] for x in baris))})
+    st.dataframe(pd.DataFrame(isi).fillna(""), hide_index=True, use_container_width=True)
+
+
+def finance():
+    f = data.get("finance") or FINANCE_AWAL
+    total = sum(x["rp"] for x in f["saving"])
+    hutang = sum(x["rp"] for x in f["debt"])
+    st.subheader("💰 Finance")
+    a, b = st.columns(2)
+    with a:
+        tabel("✨ Total savings", f["saving"], "Total")
+        st.caption(f"Buffer: {rp(f['buffer'])}")
+    with b:
+        tabel("✨ Total asset", [{"nama": "Account", "rp": total}] + f["aset"], "Total asset")
+        st.caption(f"Account should be {rp(total + hutang)} (savings + debt)")
+    persen = total / f["target"] if f["target"] else 0
+    st.progress(min(persen, 1.0), text=f"**Level to nearest goal: {persen:.0%}** of {rp(f['target'])} by {f['kapan']}")
+    st.caption("Harus punya tabungan 2 kali lipat dari harga barang")
+    a, b = st.columns(2)
+    with a:
+        tabel("Detail goals 26-27", f["goals"])
+    with b:
+        tabel("Debt", f["debt"], "Total")
+
+    with st.expander("✏️ Edit finance"):
+        with st.form(f"fin_{v}"):
+            baru = {}
+            for kunci, judul in (("saving", "Savings"), ("aset", "Other assets"), ("goals", "Goals"), ("debt", "Debt")):
+                st.markdown(f"**{judul}**")
+                kolom = ["nama", "rp"] + (["kapan"] if kunci == "goals" else [])
+                cfg = {"nama": st.column_config.TextColumn("Name"), "kapan": st.column_config.TextColumn("When"),
+                       "rp": st.column_config.NumberColumn("Amount (Rp)", min_value=0, step=1)}
+                edit = st.data_editor(pd.DataFrame(f[kunci], columns=kolom), num_rows="dynamic", hide_index=True,
+                                      column_config=cfg, key=f"fin_{v}_{kunci}")
+                baru[kunci] = [{k: (int(x[k]) if pd.notna(x[k]) else 0) if k == "rp" else
+                                (x[k] if isinstance(x[k], str) else "") for k in kolom}
+                               for x in edit.to_dict("records") if isinstance(x["nama"], str) and x["nama"].strip()]
+            c1, c2, c3 = st.columns(3)
+            baru["buffer"] = int(c1.number_input("Buffer (Rp)", 0, value=f["buffer"], step=1))
+            baru["target"] = int(c2.number_input("Nearest goal target (Rp)", 0, value=f["target"], step=1))
+            baru["kapan"] = c3.text_input("Target month", f["kapan"])
+            if st.form_submit_button("Save finance", type="primary"):
+                data["finance"] = baru
+                refresh("Finance updated")
+
+
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
 PROMPTS = {
     "syukur": "🌷 Today I'm grateful for...",
@@ -653,6 +719,8 @@ if page == "Dashboard":
                     st.markdown(f"- **{data['goals'][t['goal']]['nama']}**: {t['task']}")
                 if not todo:
                     st.success("All action items for this quarter are done! 🎉")
+        finance()
+
         st.subheader("By area: plan and little wins 🌷")
         st.markdown(f"*{QUOTES[today.toordinal() % len(QUOTES)]}*")
         for a in list(AREAS) + ["XX"]:
@@ -1181,6 +1249,7 @@ else:  # Backup
             baru = data_awal()
             for f in ("log", "catatan", "extra", "jurnal", "checks", "sholat", "waktu", "cpns"):
                 baru[f] = data[f]
+            baru["finance"] = data.get("finance", {})
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
