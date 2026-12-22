@@ -163,8 +163,8 @@ def mens(key):
 
 
 def libur_saat_mens(h):
-    """Prayer and Quran routines pause during a period."""
-    return h["id"] == SHOLAT_ID or bool(re.search(r"ngaji|qur.?an|tilawah|tadarus|juz", h["nama"], re.IGNORECASE))
+    """Prayer, Quran, dhikr and doa routines pause during a period."""
+    return h["id"] == SHOLAT_ID or bool(re.search(r"ngaji|qur.?an|tilawah|tadarus|juz|dzikir|zikir|dhikr|\bdoa\b", h["nama"], re.IGNORECASE))
 
 
 def ids_hari(key):
