@@ -284,6 +284,29 @@ def daftar_wins(items, hapus=False):
                 refresh("Entry deleted")
 
 
+def tambahan(jenis, awal):
+    st.divider()
+    st.markdown("**✨ Extra: little wins beyond the routine**")
+    with st.form(f"win_{v}_{jenis}_{awal}"):
+        judul = st.text_input("What did you manage to do?", key=f"wj_{v}_{jenis}_{awal}")
+        a, b = st.columns(2)
+        area = a.selectbox("Area", list(AREAS) + ["XX"], format_func=nama_area, key=f"wa_{v}_{jenis}_{awal}")
+        tgl = b.date_input("Date", awal, format="DD/MM/YYYY", key=f"wt_{v}_{jenis}_{awal}")
+        cerita = st.text_area("Short story (optional)", key=f"wc_{v}_{jenis}_{awal}")
+        if st.form_submit_button("Save to the jar 🫙", type="primary"):
+            if not judul.strip():
+                st.error("Please add a title.")
+            else:
+                data["extra"].append({"id": f"w{datetime.now():%y%m%d%H%M%S%f}", "jenis": jenis,
+                                      "tanggal": tgl.isoformat(), "judul": judul.strip(),
+                                      "area": area, "cerita": cerita.strip()})
+                refresh("Yay, one win saved!")
+    wins = [e for e in data["extra"] if e["jenis"] == jenis]
+    if wins:
+        with st.expander(f"{jenis} wins so far ({len(wins)})"):
+            daftar_wins(wins, hapus=True)
+
+
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
 PROMPTS = {
     "syukur": "🌷 Today I'm grateful for...",
@@ -455,13 +478,13 @@ st.markdown(f'<div class="hero"><h1>🍓 My {YEAR} Goals 🍵</h1><p>{info}</p><
 
 # ---------- pages ----------
 ICONS = {"Dashboard": "🏠", "Check-in": "✅", "Goals & Key Results": "🎯", "Action Plan": "🗓️",
-         "Progress": "📈", "Little Wins": "✨", "Journal": "📔", "Backup": "💾"}
+         "Progress": "📈", "Journal": "📔", "Backup": "💾"}
 page = st.radio("Menu", list(ICONS), horizontal=True, label_visibility="collapsed", key="menu",
                 format_func=lambda x: f"{ICONS[x]} {x}")
 
 if page == "Dashboard":
     countdown()
-    plan, recap, luar = st.tabs(["🎯 On Plan", "📊 Quarter Recap", "✨ Beyond the Plan"])
+    plan, recap = st.tabs(["🎯 Overview", "📊 Quarter Recap"])
     with plan:
         codes = list(data["goals"])
         hari_ini = data["log"].get(today.isoformat(), [])
@@ -494,6 +517,19 @@ if page == "Dashboard":
                     st.markdown(f"- **{data['goals'][t['goal']]['nama']}**: {t['task']}")
                 if not todo:
                     st.success("All action items for this quarter are done! 🎉")
+        st.subheader("By area: plan and little wins 🌷")
+        st.markdown(f"*{QUOTES[today.toordinal() % len(QUOTES)]}*")
+        for a in list(AREAS) + ["XX"]:
+            wins = [e for e in data["extra"] if (e["area"] if e["area"] in AREAS else "XX") == a]
+            goals = [c for c in codes if (c[:2] if c[:2] in AREAS else "XX") == a]
+            if not (wins or goals):
+                continue
+            persen = f"{rata([goal_pct(c) for c in goals]):.0%} on plan, " if goals else ""
+            with st.expander(f"{nama_area(a)}: {persen}{len(wins)} little wins"):
+                for c in goals:
+                    st.progress(goal_pct(c), text=f"{label(c)}: {goal_pct(c):.0%}")
+                daftar_wins(wins)
+
         if data.get("plan_version") != 2:
             st.info("You still have the old plan. Go to Backup to switch to your new table.")
 
@@ -519,19 +555,6 @@ if page == "Dashboard":
             st.markdown(f"- {data['goals'][t['goal']]['nama']}: {t['task']}")
         if not done:
             st.caption("Nothing ticked yet.")
-
-    with luar:
-        st.subheader("Little Wins: good things beyond the plan 🌷")
-        st.markdown(f"*{QUOTES[today.toordinal() % len(QUOTES)]}*")
-        wins = data["extra"]
-        for kolom, jenis, ikon, warna in zip(st.columns(3), JENIS, ["🍓", "🍵", "🌸"], ["", "green", ""]):
-            with kolom:
-                card(f"{ikon} {jenis} wins", sum(e["jenis"] == jenis for e in wins), warna=warna)
-        if wins:
-            st.markdown(f"You have collected **{len(wins)}** good things. Proud of you! 💗")
-            daftar_wins(sorted(wins, key=lambda x: x["tanggal"], reverse=True)[:5])
-        else:
-            st.info("Your jar is still empty. Add your first win on the Little Wins page, however small. 🫙")
 
 elif page == "Check-in":
     daily, monthly, quarterly = st.tabs(["☀️ Daily", "🗓️ Monthly", "🌸 Quarterly"])
@@ -579,6 +602,7 @@ elif page == "Check-in":
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
             refresh("Note saved")
+        tambahan("Daily", tgl)
 
     def checklist(jenis, key):
         items = data["routines"][jenis]
@@ -594,10 +618,12 @@ elif page == "Check-in":
         m = st.selectbox("Month", range(1, 13), index=0 if today.year < YEAR else today.month - 1,
                          format_func=lambda x: f"{BULAN[x-1]} {YEAR}")
         checklist("monthly", f"{YEAR}-{m:02d}")
+        tambahan("Monthly", today)
     with quarterly:
         i = st.selectbox("Quarter", range(4), index=0 if today.year < YEAR else (today.month - 1) // 3,
                          format_func=lambda x: f"{QS[x]} {YEAR}", key="q_check")
         checklist("quarterly", f"{YEAR}-{QS[i]}")
+        tambahan("Quarterly", today)
 
     with st.expander("✏️ Edit routines"):
         jenis = st.radio("List", ["Daily", "Monthly", "Quarterly"], horizontal=True)
@@ -770,37 +796,6 @@ elif page == "Progress":
         with b:
             st.subheader(f"Action plan {YEAR}")
             bar_chart(QS, [rata([float(t["done"]) for t in data["tasks"] if t["q"] == q]) for q in QS], MATCHA)
-
-elif page == "Little Wins":
-    st.subheader("✨ Little Wins")
-    st.write("An unexpected chance? Tried something new? Survived a hard week? Save it here.")
-    jenis = st.radio("Type", JENIS, horizontal=True)
-    with st.form(f"win_{v}"):
-        if jenis == "Daily":
-            tgl = st.date_input("Date", today, format="DD/MM/YYYY")
-        else:
-            a, b = st.columns(2)
-            thn = a.selectbox("Year", sorted({today.year, YEAR}), index=0)
-            if jenis == "Monthly":
-                m = b.selectbox("Month", range(1, 13), index=today.month - 1, format_func=lambda x: BULAN[x - 1])
-            else:
-                m = 3 * b.selectbox("Quarter", range(4), index=(today.month - 1) // 3,
-                                    format_func=lambda i: QS[i]) + 1
-            tgl = date(thn, m, 1)
-        judul = st.text_input("What did you manage to do?")
-        area = st.selectbox("Area", list(AREAS) + ["XX"], format_func=nama_area)
-        cerita = st.text_area("Short story (optional)")
-        if st.form_submit_button("Save to the jar 🫙", type="primary"):
-            if not judul.strip():
-                st.error("Please add a title.")
-            else:
-                data["extra"].append({"id": f"w{datetime.now():%y%m%d%H%M%S%f}", "jenis": jenis,
-                                      "tanggal": tgl.isoformat(), "judul": judul.strip(),
-                                      "area": area, "cerita": cerita.strip()})
-                refresh("Yay, one win saved!")
-    st.divider()
-    saring = st.radio("Show", ["All"] + JENIS, horizontal=True)
-    daftar_wins([e for e in data["extra"] if saring in ("All", e["jenis"])], hapus=True)
 
 elif page == "Journal":
     st.subheader("📔 Journal")
