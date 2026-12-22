@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 from data_awal import AREAS, GOALS, HABITS, MONTHLY, QUARTERLY
 
@@ -234,6 +235,34 @@ REKOMENDASI = {
 }
 
 
+POMODORO = """
+<div style="font-family:sans-serif;text-align:center;color:#4a3b3b;background:#fff;border-radius:16px;padding:12px">
+<div>Focus <input id="f" type="number" value="25" min="1" style="width:55px">
+ Break <input id="b" type="number" value="5" min="1" style="width:55px"> minutes</div>
+<h3 id="mode">Focus 📚</h3><div id="t" style="font-size:64px;font-weight:800">25:00</div>
+<button id="go">Start</button> <button id="re">Reset</button> <button id="sk">Skip</button>
+<p>Focus sessions done: <b id="n">0</b></p></div>
+<style>button{font-size:16px;padding:8px 18px;border:0;border-radius:10px;background:#f4c2cc;cursor:pointer}</style>
+<script>
+const $=i=>document.getElementById(i);
+let fokus=true,sisa=1500,selesai=0,jalan=null,akhir=0,audio;
+const durasi=()=>Math.max(1,+$(fokus?'f':'b').value||1)*60;
+const tampil=()=>{$('t').textContent=String(Math.floor(sisa/60)).padStart(2,'0')+':'+String(sisa%60).padStart(2,'0')};
+function stop(){clearInterval(jalan);jalan=null;$('go').textContent='Start'}
+function ganti(){stop();fokus=!fokus;$('mode').textContent=fokus?'Focus 📚':'Break ☕';sisa=durasi();tampil()}
+function bunyi(){const o=audio.createOscillator();o.connect(audio.destination);o.start();o.stop(audio.currentTime+0.8)}
+$('go').onclick=()=>{
+  if(jalan){stop();return}
+  audio=audio||new AudioContext();akhir=Date.now()+sisa*1000;$('go').textContent='Pause';
+  jalan=setInterval(()=>{sisa=Math.max(0,Math.round((akhir-Date.now())/1000));tampil();
+    if(!sisa){bunyi();if(fokus)$('n').textContent=++selesai;ganti()}},250)};
+$('re').onclick=()=>{stop();sisa=durasi();tampil()};
+$('sk').onclick=ganti;
+$('f').onchange=$('b').onchange=()=>{if(!jalan){sisa=durasi();tampil()}};
+</script>
+"""
+
+
 def tgl_ujian(nama, awal):
     """Own exam date if filled in, otherwise the first day of the official window."""
     return date.fromisoformat(data["cpns"].get(nama) or awal)
@@ -281,6 +310,11 @@ def cpns_sesi(d):
 
 
 def focus_today(d):
+    """Own plan for that date if there is one, otherwise the automatic one."""
+    return data["cpns"].get("plan", {}).get(d.isoformat()) or rencana_otomatis(d)
+
+
+def rencana_otomatis(d):
     if d.weekday() == 6:
         return "Other learning first (coding / reading). CPNS only if you still have energy"
     sesi = cpns_sesi(d)
@@ -809,7 +843,7 @@ elif page == "CPNS":
                            f'color:{PINK}">{sisa} days</span><br>to {nanti}<br><small>{ket}</small></div>',
                            unsafe_allow_html=True)
 
-    jadwal, tryout, materi, proses = st.tabs(["🗓️ Study schedule", "📈 Tryout", "📚 Materials", "🚩 Timeline"])
+    jadwal, fokus, tryout, materi, proses = st.tabs(["🗓️ Study schedule", "🍅 Pomodoro", "📈 Tryout", "📚 Materials", "🚩 Timeline"])
     with jadwal:
         sampai = max(tgl_ujian("skb", "2027-03-30"), today + timedelta(13))
         hari = [today + timedelta(n) for n in range((sampai - today).days + 1)]
@@ -821,16 +855,54 @@ elif page == "CPNS":
             # past days (since the schedule started) go to the bottom, newest first
             mulai = date(2026, 12, 22)
             lewat = [today - timedelta(n) for n in range(1, (today - mulai).days + 1)]
-            for x in hari + lewat:
-                if lewat and x == lewat[0]:
+            tambahan_plan = c.get("baris", [])
+            semua = set(hari + lewat) | {date.fromisoformat(e["tanggal"]) for e in tambahan_plan}
+            urutan = sorted(d for d in semua if d >= today) + sorted((d for d in semua if d < today), reverse=True)
+            sudah_garis = False
+            for x in urutan:
+                if x < today and not sudah_garis:
                     st.divider()
                     st.markdown("**✔️ Past days**")
+                    sudah_garis = True
                 iso = x.isoformat()
-                c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
-                c1.write(f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}")
-                c2.write(focus_today(x))
-                if c3.button("🗒️" if iso in notes else "➕", key=f"nb_{iso}", help="Note"):
-                    catatan_belajar(iso)
+                tanggal = f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}"
+                if x in hari or x in lewat:
+                    c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                    c1.write(tanggal)
+                    lama_plan = focus_today(x)
+                    teks = c2.text_input("Plan", lama_plan, key=f"pl_{v}_{iso}", label_visibility="collapsed").strip()
+                    if teks != lama_plan:
+                        plan = data["cpns"].setdefault("plan", {})
+                        if teks and teks != rencana_otomatis(x):
+                            plan[iso] = teks
+                        else:
+                            plan.pop(iso, None)
+                        refresh("Plan updated")
+                    if c3.button("🗒️" if iso in notes else "➕", key=f"nb_{iso}", help="Note"):
+                        catatan_belajar(iso)
+                for e in [e for e in tambahan_plan if e["tanggal"] == iso]:
+                    c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                    c1.write(tanggal)
+                    teks = c2.text_input("Plan", e["plan"], key=f"px_{v}_{e['id']}", label_visibility="collapsed").strip()
+                    if teks and teks != e["plan"]:
+                        e["plan"] = teks
+                        refresh("Plan updated")
+                    if c3.button("🗑️", key=f"hb_{e['id']}", help="Delete this row"):
+                        data["cpns"]["baris"] = [y for y in tambahan_plan if y["id"] != e["id"]]
+                        refresh("Row deleted")
+
+        with st.form(f"baris_{v}", clear_on_submit=True):
+            st.markdown("**➕ Add a row**")
+            f1, f2 = st.columns([2, 7])
+            tgl_baru = f1.date_input("Date", today, format="DD/MM/YYYY")
+            isi_baru = f2.text_input("Plan")
+            if st.form_submit_button("Add to schedule") and isi_baru.strip():
+                data["cpns"].setdefault("baris", []).append(
+                    {"id": f"p{datetime.now():%y%m%d%H%M%S%f}", "tanggal": tgl_baru.isoformat(), "plan": isi_baru.strip()})
+                refresh("Row added")
+
+    with fokus:
+        components.html(POMODORO, height=300)
     with tryout:
         batas = {"TWK": (65, 150), "TIU": (80, 175), "TKP": (166, 225)}  # formasi umum: (passing, max)
         hasil = sorted(c.get("tryout", []), key=lambda x: x["tanggal"])
