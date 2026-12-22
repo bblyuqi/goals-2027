@@ -221,6 +221,19 @@ MATERI = {
 }
 
 
+def yt(q):
+    return "https://www.youtube.com/results?search_query=" + q.replace(" ", "+")
+
+
+# starting recommendations (YouTube searches), editable in the Materials tab
+REKOMENDASI = {
+    "TWK": ["Dhedi R Ghazali TWK", "Privat Al Faiz TWK"],
+    "TIU": ["Sang Tutor TIU", "Ping Lie TIU"],
+    "TKP": ["Fandi AP TKP", "Privat Al Faiz TKP"],
+    "SKB": ["SKB CPNS Statistisi"],
+}
+
+
 def tgl_ujian(nama, awal):
     """Own exam date if filled in, otherwise the first day of the official window."""
     return date.fromisoformat(data["cpns"].get(nama) or awal)
@@ -856,12 +869,31 @@ elif page == "CPNS":
     with materi:
         sudah = set(c.get("materi", []))
         pilih = []
-        for grup, isi in MATERI.items():
-            n = sum(f"{grup}|{m}" in sudah for m in isi)
-            st.progress(n / len(isi), text=f"**{grup}: {n}/{len(isi)}**")
-            for m in isi:
-                if st.checkbox(m, f"{grup}|{m}" in sudah, key=f"m_{v}_{grup}_{m}"):
-                    pilih.append(f"{grup}|{m}")
+        rek = c.get("rekomendasi", {})
+        for tab, (grup, isi) in zip(st.tabs(list(MATERI)), MATERI.items()):
+            with tab:
+                n = sum(f"{grup}|{m}" in sudah for m in isi)
+                st.progress(n / len(isi), text=f"**{grup}: {n}/{len(isi)}**")
+                for m in isi:
+                    if st.checkbox(m, f"{grup}|{m}" in sudah, key=f"m_{v}_{grup}_{m}"):
+                        pilih.append(f"{grup}|{m}")
+                daftar = rek.get(grup, [{"nama": q, "link": yt(q)} for q in REKOMENDASI[grup]])
+                st.markdown("**🔗 Recommended material**")
+                for x in daftar:
+                    if x["link"].startswith(("http://", "https://")):
+                        st.link_button(x["nama"] or x["link"], x["link"])
+                    else:
+                        st.write(f"{x['nama']} {x['link']}")
+                with st.expander("✏️ Edit recommendations"):
+                    edit = st.data_editor(pd.DataFrame(daftar, columns=["nama", "link"]), num_rows="dynamic",
+                                          hide_index=True, key=f"rek_{v}_{grup}", column_config={
+                                              "nama": st.column_config.TextColumn("Name"),
+                                              "link": st.column_config.TextColumn("Link (YouTube, Drive, etc.)")})
+                    if st.button("Save recommendations", key=f"save_rek_{grup}"):
+                        hasil = [{k: x[k].strip() if isinstance(x[k], str) else "" for k in ("nama", "link")}
+                                 for x in edit.to_dict("records")]
+                        data["cpns"] = {**c, "rekomendasi": {**rek, grup: [x for x in hasil if any(x.values())]}}
+                        refresh("Recommendations saved")
         if set(pilih) != sudah:
             data["cpns"] = {**data["cpns"], "materi": pilih}
             refresh("Progress saved")
