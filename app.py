@@ -805,19 +805,19 @@ elif page == "CPNS":
         for kolom, judul in zip(st.columns(lebar), ["Date", "Plan", "Note"]):
             kolom.markdown(f"**{judul}**")
         with st.container(height=500):
-            for x in hari:
+            # past days (since the schedule started) go to the bottom, newest first
+            mulai = date(2026, 12, 22)
+            lewat = [today - timedelta(n) for n in range(1, (today - mulai).days + 1)]
+            for x in hari + lewat:
+                if lewat and x == lewat[0]:
+                    st.divider()
+                    st.markdown("**✔️ Past days**")
                 iso = x.isoformat()
                 c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
                 c1.write(f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}")
                 c2.write(focus_today(x))
                 if c3.button("🗒️" if iso in notes else "➕", key=f"nb_{iso}", help="Note"):
                     catatan_belajar(iso)
-        lama_notes = sorted((k for k in notes if k < today.isoformat()), reverse=True)
-        if lama_notes:
-            with st.expander(f"Notes from past days ({len(lama_notes)})"):
-                for k in lama_notes:
-                    if st.button(f"🗒️ {k[8:]} {BULAN[int(k[5:7])-1]}: {notes[k][:60]}", key=f"old_{k}"):
-                        catatan_belajar(k)
     with tryout:
         batas = {"TWK": (65, 150), "TIU": (80, 175), "TKP": (166, 225)}  # formasi umum: (passing, max)
         hasil = sorted(c.get("tryout", []), key=lambda x: x["tanggal"])
