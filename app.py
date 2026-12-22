@@ -25,7 +25,7 @@ WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
 STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
 
-st.set_page_config(page_title="My 2027 Goals", page_icon="🍓", layout="wide")
+st.set_page_config(page_title="2027 Salsa's Journey ", page_icon="🍓", layout="wide")
 
 st.markdown(f"""
 <style>
