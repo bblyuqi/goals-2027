@@ -25,7 +25,7 @@ WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
 STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
 
-st.set_page_config(page_title="2027 Salsa's Journey ", page_icon="🍓", layout="wide")
+st.set_page_config(page_title="My 2027 Goals", page_icon="🍓", layout="wide")
 
 st.markdown(f"""
 <style>
@@ -69,7 +69,7 @@ def cek_password():
         password = None
     if not password or st.session_state.get("masuk"):
         return
-    st.title("🍓 2027 Salsa's Journey")
+    st.title("🍓 My 2027 Goals")
     isi = st.text_input("Password", type="password")
     if isi == password:
         st.session_state.masuk = True
@@ -283,6 +283,19 @@ def catatan_belajar(hari):
         else:
             notes.pop(hari, None)
         data["cpns"] = {**data["cpns"], "notes": notes}
+        refresh("Note saved")
+
+
+@st.dialog("📝 Note")
+def catatan_rutin(hari, hid, nama):
+    st.markdown(f"**{nama}**")
+    semua = data.setdefault("catatan_rutin", {})
+    teks = st.text_area("Your note", semua.get(hari, {}).get(hid, ""), height=160, key=f"cr_{v}_{hari}_{hid}")
+    if st.button("Save note", type="primary", key=f"save_cr_{hari}_{hid}"):
+        if teks.strip():
+            semua.setdefault(hari, {})[hid] = teks.strip()
+        else:
+            semua.get(hari, {}).pop(hid, None)
         refresh("Note saved")
 
 
@@ -568,17 +581,10 @@ def pisah(*bagian):
     return link, (teks[:cocok.start()] + teks[cocok.end():]).strip()
 
 
-CORET = "\u0336"  # combining character that draws a line through the letter before it
-
-
-def coret(teks):
-    return "".join(c + CORET for c in teks)
-
-
 def planning():
     st.caption("Type the to do first, then fill in the rest. Changes save automatically.")
     lama = data.get("planning", [])
-    tampil = [{"date": date.fromisoformat(x["date"]), "todo": coret(x["todo"]) if x["done"] else x["todo"],
+    tampil = [{"date": date.fromisoformat(x["date"]), "todo": x["todo"],
                "start": datetime.strptime(x["start"], "%H:%M").time() if x["start"] else None,
                "end": datetime.strptime(x["end"], "%H:%M").time() if x.get("end") else None,
                **dict(zip(("link", "note"), pisah(x.get("link"), x["note"]))), "done": x["done"],
@@ -596,11 +602,10 @@ def planning():
             "done": st.column_config.CheckboxColumn("Done", default=False)})
     baru = []
     for x in edit.to_dict("records"):
-        todo = x["todo"].replace(CORET, "").strip() if isinstance(x["todo"], str) else ""
-        if not todo:
+        if not (isinstance(x["todo"], str) and x["todo"].strip()):
             continue
         baru.append({"date": teks_tanggal(x["date"]),
-                     "todo": todo, "start": teks_jam(x["start"]),
+                     "todo": x["todo"].strip(), "start": teks_jam(x["start"]),
                      "end": teks_jam(x["end"]),
                      **dict(zip(("link", "note"), pisah(x["link"], x["note"]))),
                      "done": bool(x["done"]) if pd.notna(x["done"]) else False})
@@ -623,9 +628,9 @@ def hari_ini_dashboard():
         st.write(focus_today(today))
     with kanan.container(border=True):
         st.markdown("**📝 What to do**")
-        # only unfinished items; ticked ones stay (crossed out) on the Planning tab
+        # everything from the Planning tab: today and later, plus unfinished items from earlier days
         iso = today.isoformat()
-        daftar = [x for x in data.get("planning", []) if not x["done"]]
+        daftar = [x for x in data.get("planning", []) if x["date"] >= iso or not x["done"]]
         for i, x in sorted(enumerate(daftar), key=lambda p: (p[1]["date"], p[1]["start"] or "99")):
             d = date.fromisoformat(x["date"])
             link = pisah(x.get("link"), x["note"])[0].replace("(", "%28").replace(")", "%29")
@@ -637,23 +642,11 @@ def hari_ini_dashboard():
             if centang != x["done"]:
                 x["done"] = centang
                 refresh("Updated")
-        hari_ini = [x for x in data.get("planning", []) if x["date"] == iso]  # done ones count too
-        total = sum(menit(x["start"], x.get("end")) for x in hari_ini)
+        total = sum(menit(x["start"], x.get("end")) for x in daftar if x["date"] == iso)
         if total:
             st.markdown(f"⏱️ Total today: **{lama_jam(total)}**")
         if not daftar:
-            st.caption("All done for today 🎉" if hari_ini else
-                       "Nothing planned yet. Add it in Check-in, on the Planning tab.")
-        # finished items, newest first, so a wrong tick can be undone
-        selesai = [x for x in data.get("planning", []) if x["done"]]
-        if selesai:
-            with st.expander(f"✅ Finished ({len(selesai)})"):
-                for i, x in sorted(enumerate(selesai), key=lambda p: (p[1]["date"], p[1]["start"] or "99"), reverse=True):
-                    d = date.fromisoformat(x["date"])
-                    teks = " ".join(t for t in (f"**{d.day} {BULAN[d.month-1]}**,", x["start"], f"~~{x['todo']}~~") if t)
-                    if not st.checkbox(teks, True, key=f"fn_{v}_{i}"):
-                        x["done"] = False
-                        refresh("Moved back to What to do")
+            st.caption("Nothing planned yet. Add it in Check-in, on the Planning tab.")
 
 
 MOODS = ["🥰 Happy", "😊 Good", "😌 Calm", "😐 Okay", "😮‍💨 Tired", "😟 Anxious", "😢 Sad"]
@@ -943,31 +936,24 @@ elif page == "Check-in":
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
         lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID]
-        waktu = dict(data["waktu"].get(key, {}))
+        notes = data.get("catatan_rutin", {}).get(key, {})
         for h in lain:
-            c1, c2, c3 = st.columns([3, 1, 1], vertical_alignment="bottom")
+            c1, c2 = st.columns([9, 1], vertical_alignment="center")
             if c1.checkbox(h["nama"], value=h["id"] in cek, key=f"h_{v}_{key}_{h['id']}"):
                 baru.append(h["id"])
-            lalu = waktu.get(h["id"], ["", ""])
-            isi = [jam(k.time_input(t, datetime.strptime(x, "%H:%M").time() if x else None, step=300,
-                                    key=f"{t}_{v}_{key}_{h['id']}"))
-                   for k, t, x in zip((c2, c3), ("Start", "End"), lalu)]
-            if any(isi):
-                waktu[h["id"]] = isi
-            else:
-                waktu.pop(h["id"], None)
-        if waktu != data["waktu"].get(key, {}):
-            data["waktu"][key] = waktu
-            save()
+            if h["id"] in notes:
+                c1.caption(notes[h["id"]])
+            if c2.button("🗒️" if h["id"] in notes else "➕", key=f"nr_{key}_{h['id']}", help="Note"):
+                catatan_rutin(key, h["id"], h["nama"])
         aktif = set(ids_hari(key))
         if set(baru) != cek & aktif:
             data["log"][key] = baru
             save()
         card("Done", f"{len(baru)}/{len(aktif)}", len(baru) / max(len(aktif), 1))
-        total = sum(menit(*x) for x in waktu.values()) + sum(
+        total = sum(
             menit(e.get("mulai"), e.get("akhir")) for e in data["extra"]
             if e["jenis"] == "Daily" and e["tanggal"] == key)
-        st.markdown(f"**⏱️ Total time on this date (routines + little wins): {lama(total)}**")
+        st.markdown(f"**⏱️ Total time on this date (little wins): {lama(total)}**")
         catatan = st.text_area("Quick note", data["catatan"].get(key, ""), key=f"c_{v}_{key}")
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
@@ -1401,6 +1387,7 @@ else:  # Backup
                 baru[f] = data[f]
             baru["finance"] = data.get("finance", {})
             baru["planning"] = data.get("planning", [])
+            baru["catatan_rutin"] = data.get("catatan_rutin", {})
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
