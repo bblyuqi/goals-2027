@@ -172,7 +172,7 @@ def libur_saat_mens(h):
 
 def ids_hari(key):
     """Daily routines that count on this date: prayer is left out during a period."""
-    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))] + [MATSURAT_ID]
+    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))]
 
 
 def habit_pct(mulai, akhir, habit_id=None):
@@ -305,6 +305,65 @@ def catatan_rutin(hari, hid, nama):
         else:
             semua.get(hari, {}).pop(hid, None)
         refresh("Note saved")
+
+
+SURAT = [(x.rsplit(" ", 1)[0], int(x.rsplit(" ", 1)[1])) for x in (
+    "Al-Fatihah 7,Al-Baqarah 286,Ali 'Imran 200,An-Nisa 176,Al-Ma'idah 120,Al-An'am 165,Al-A'raf 206,Al-Anfal 75,At-Taubah 129,Yunus 109,Hud 123,Yusuf 111,Ar-Ra'd 43,Ibrahim 52,Al-Hijr 99,An-Nahl 128,Al-Isra 111,Al-Kahf 110,Maryam 98,Taha 135,Al-Anbiya 112,Al-Hajj 78,Al-Mu'minun 118,An-Nur 64,Al-Furqan 77,Asy-Syu'ara 227,An-Naml 93,Al-Qasas 88,Al-'Ankabut 69,Ar-Rum 60,Luqman 34,As-Sajdah 30,Al-Ahzab 73,Saba 54,Fatir 45,Yasin 83,As-Saffat 182,Sad 88,Az-Zumar 75,Gafir 85,Fussilat 54,Asy-Syura 53,Az-Zukhruf 89,Ad-Dukhan 59,Al-Jasiyah 37,Al-Ahqaf 35,Muhammad 38,Al-Fath 29,Al-Hujurat 18,Qaf 45,Az-Zariyat 60,At-Tur 49,An-Najm 62,Al-Qamar 55,Ar-Rahman 78,Al-Waqi'ah 96,Al-Hadid 29,Al-Mujadalah 22,Al-Hasyr 24,Al-Mumtahanah 13,As-Saff 14,Al-Jumu'ah 11,Al-Munafiqun 11,At-Tagabun 18,At-Talaq 12,At-Tahrim 12,Al-Mulk 30,Al-Qalam 52,Al-Haqqah 52,Al-Ma'arij 44,Nuh 28,Al-Jinn 28,Al-Muzzammil 20,Al-Muddassir 56,Al-Qiyamah 40,Al-Insan 31,Al-Mursalat 50,An-Naba 40,An-Nazi'at 46,'Abasa 42,At-Takwir 29,Al-Infitar 19,Al-Mutaffifin 36,Al-Insyiqaq 25,Al-Buruj 22,At-Tariq 17,Al-A'la 19,Al-Gasyiyah 26,Al-Fajr 30,Al-Balad 20,Asy-Syams 15,Al-Lail 21,Ad-Duha 11,Asy-Syarh 8,At-Tin 8,Al-'Alaq 19,Al-Qadr 5,Al-Bayyinah 8,Az-Zalzalah 8,Al-'Adiyat 11,Al-Qari'ah 11,At-Takasur 8,Al-'Asr 3,Al-Humazah 9,Al-Fil 5,Quraisy 4,Al-Ma'un 7,Al-Kausar 3,Al-Kafirun 6,An-Nasr 3,Al-Lahab 5,Al-Ikhlas 4,Al-Falaq 5,An-Nas 6").split(",")]
+DETAIL = {"dzikir": r"dzikir|zikir|dhikr|\bdoa\b", "ngaji": r"ngaji|qur.?an|tilawah|tadarus",
+          "buku": r"buku|book|membaca"}
+
+
+def rutin_detail(jenis):
+    """Daily routines that are filled in through a detail block instead of a plain checkbox."""
+    return [h["id"] for h in data["habits"] if h["id"] != SHOLAT_ID and re.search(DETAIL[jenis], h["nama"], re.IGNORECASE)]
+
+
+def detail_ibadah(key, cek):
+    semua = data.get("ibadah", {}).get(key, {})
+    baru, selesai = dict(semua), {}
+    if not mens(key):
+        st.markdown("**📿 Dzikir + doa**")
+        lama = semua.get("dzikir", {})
+        isi = {}
+        for kolom, w in zip(st.columns(5), WAKTU):
+            isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
+                                     index=list(MATSURAT_STATUS).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
+        if lama or any(isi.values()):
+            baru["dzikir"], selesai["dzikir"] = isi, all(isi.values())
+
+        st.markdown("**📖 Ngaji**")
+        lama = semua.get("ngaji", {})
+        c1, c2, c3 = st.columns([3, 1, 1])
+        no = c1.selectbox("Surat", range(len(SURAT)), index=lama.get("surat"), placeholder="Choose surat",
+                          format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}")
+        if no is not None:
+            pilihan = list(range(1, SURAT[no][1] + 1))
+            sama = lama.get("surat") == no
+            dari = c2.selectbox("From ayat", pilihan, index=lama["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{no}")
+            sampai = c3.selectbox("To ayat", pilihan, index=lama["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{no}")
+            baru["ngaji"], selesai["ngaji"] = {"surat": no, "dari": dari, "sampai": sampai}, sampai >= dari
+            if sampai < dari:
+                st.warning("'To ayat' is smaller than 'From ayat'.")
+        elif lama:
+            baru.pop("ngaji", None)
+            selesai["ngaji"] = False
+
+    st.markdown("**📚 Read a book**")
+    lama = semua.get("buku", {})
+    c1, c2 = st.columns([3, 1])
+    judul = c1.text_input("Book title", lama.get("judul", ""), key=f"bj_{v}_{key}").strip()
+    hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="10-25", key=f"bh_{v}_{key}").strip()
+    if lama or judul or hal:
+        baru["buku"], selesai["buku"] = {"judul": judul, "halaman": hal}, bool(judul and hal)
+
+    if baru != semua:
+        data.setdefault("ibadah", {})[key] = baru
+        for jenis, beres in selesai.items():
+            if baru.get(jenis) != semua.get(jenis):
+                for i in rutin_detail(jenis):
+                    cek.add(i) if beres else cek.discard(i)
+        data["log"][key] = list(cek)
+        save()
 
 
 def tahap():
@@ -837,6 +896,14 @@ ICONS = {"Dashboard": "🏠", "Check-in": "✅", "CPNS": "📝", "Goals & Key Re
 page = st.radio("Menu", list(ICONS), horizontal=True, label_visibility="collapsed", key="menu",
                 format_func=lambda x: f"{ICONS[x]} {x}")
 
+# register the detail blocks as routines so they show up in Progress
+ada = {h["id"] for h in data["habits"]}
+for hid, nama, goal, jenis in ((MATSURAT_ID, "Al-Ma'tsurat Pagi & Petang", "FT-02", None),
+                               ("dzikir", "Dzikir + doa", "FT-02", "dzikir"),
+                               ("ngaji", "Ngaji", "FT-01", "ngaji"), ("buku", "Baca buku", "PS-03", "buku")):
+    if hid not in ada and not (jenis and rutin_detail(jenis)):
+        data["habits"].append({"id": hid, "nama": nama, "goal": goal})
+
 if page == "Dashboard":
     countdown()
     plan, recap = st.tabs(["🎯 Overview", "📊 Quarter Recap"])
@@ -955,13 +1022,16 @@ elif page == "Check-in":
                     cek.add(SHOLAT_ID)
                 data["log"][key] = list(cek)
                 save()
+        detail_ibadah(key, cek)
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
-        lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID and not (mens(key) and libur_saat_mens(h))]
+        lain = [h for h in data["habits"] if h["id"] not in (SHOLAT_ID, MATSURAT_ID) and not (mens(key) and libur_saat_mens(h))]
         if ada_sholat and MATSURAT_ID in cek:
             baru.append(MATSURAT_ID)
         notes = data.get("catatan_rutin", {}).get(key, {})
-        for h in lain:
+        berdetail = {i for jenis in DETAIL for i in rutin_detail(jenis)}
+        baru += [h["id"] for h in lain if h["id"] in berdetail and h["id"] in cek]
+        for h in [h for h in lain if h["id"] not in berdetail]:
             c1, c2 = st.columns([9, 1], vertical_alignment="center")
             if c1.checkbox(h["nama"], value=h["id"] in cek, key=f"h_{v}_{key}_{h['id']}"):
                 baru.append(h["id"])
@@ -1423,6 +1493,7 @@ else:  # Backup
             baru["finance"] = data.get("finance", {})
             baru["planning"] = data.get("planning", [])
             baru["catatan_rutin"] = data.get("catatan_rutin", {})
+            baru["ibadah"] = data.get("ibadah", {})
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
