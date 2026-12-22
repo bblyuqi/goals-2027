@@ -202,6 +202,21 @@ def habit_pct(mulai, akhir, habit_id=None):
     return done / total if total else 0.0
 
 
+def periode_ini(jenis):
+    """Key of the running day, month or quarter, in the same format as the saved ticks."""
+    if jenis == "monthly":
+        return f"{today.year}-{today.month:02d}"
+    if jenis == "quarterly":
+        return f"{today.year}-Q{(today.month - 1) // 3 + 1}"
+    return today.isoformat()
+
+
+def rutin_pct(jenis, key):
+    """(done, total) of the monthly or quarterly routines that were active in that period."""
+    ids = {h["id"] for h in data["routines"][jenis] if aktif_pada(h, key)}
+    return len(ids & set(data["checks"].get(key, []))), len(ids)
+
+
 def bulan_range(tahun, m):
     return date(tahun, m, 1), date(tahun, m, calendar.monthrange(tahun, m)[1])
 
@@ -1076,7 +1091,7 @@ elif page == "Check-in":
         tambahan("Daily", tgl)
 
     def checklist(jenis, key):
-        items = data["routines"][jenis]
+        items = [h for h in data["routines"][jenis] if aktif_pada(h, key)]
         cek = set(data["checks"].get(key, []))
         baru = [h["id"] for h in items
                 if st.checkbox(h["nama"], value=h["id"] in cek, key=f"r_{v}_{key}_{h['id']}")]
@@ -1098,12 +1113,11 @@ elif page == "Check-in":
 
     with st.expander("✏️ Edit routines"):
         jenis = st.radio("List", ["Daily", "Monthly", "Quarterly"], horizontal=True)
-        if jenis == "Daily":
-            items = [h for h in data["habits"] if "akhir" not in h]
-            st.caption("A new routine counts from today. A removed one stops counting from today, "
-                       "and its past ticks stay in Progress.")
-        else:
-            items = data["routines"][jenis.lower()]
+        semua_rutin = data["habits"] if jenis == "Daily" else data["routines"][jenis.lower()]
+        items = [h for h in semua_rutin if "akhir" not in h]
+        satuan = {"Daily": "today", "Monthly": "this month", "Quarterly": "this quarter"}[jenis]
+        st.caption(f"A new routine counts from {satuan}. A removed one stops counting from {satuan}, "
+                   "and its past ticks stay saved.")
         edit = st.data_editor(pd.DataFrame(items, columns=["id", "nama", "goal"]), num_rows="dynamic",
                               key=f"routine_{v}_{jenis}", column_config={
                                   "id": None,
@@ -1116,13 +1130,13 @@ elif page == "Check-in":
                     hid = r["id"] if isinstance(r["id"], str) else f"x{datetime.now():%y%m%d%H%M%S}{n}"
                     goal = r["goal"] if isinstance(r["goal"], str) else ""
                     hasil.append({"id": hid, "nama": r["nama"].strip(), "goal": goal})
+            sekarang = periode_ini(jenis.lower())
+            dulu = {h["id"]: h for h in semua_rutin}
+            baru_ids = {h["id"] for h in hasil}
+            hasil = [{**dulu.get(h["id"], {"mulai": sekarang}), **h} for h in hasil]
+            # removed routines are kept with an end date, so their history is not lost
+            hasil += [{**h, "akhir": h.get("akhir", sekarang)} for h in semua_rutin if h["id"] not in baru_ids]
             if jenis == "Daily":
-                hari_ini = today.isoformat()
-                dulu = {h["id"]: h for h in data["habits"]}
-                baru_ids = {h["id"] for h in hasil}
-                hasil = [{**dulu.get(h["id"], {"mulai": hari_ini}), **h} for h in hasil]
-                # removed routines are kept with an end date, so their history is not lost
-                hasil += [{**h, "akhir": h.get("akhir", hari_ini)} for h in data["habits"] if h["id"] not in baru_ids]
                 data["habits"] = hasil
             else:
                 data["routines"][jenis.lower()] = hasil
@@ -1450,6 +1464,11 @@ elif page == "Progress":
         for h in [h for h in data["habits"] if aktif_antara(h, *bulan_range(tahun, m2))]:
             p = habit_pct(*bulan_range(tahun, m2), h["id"])
             st.progress(p, text=f"{h['nama']}: {p:.0%}")
+        st.subheader("Monthly routines")
+        for i in range(1, 13):
+            n, total = rutin_pct("monthly", f"{tahun}-{i:02d}")
+            if total:
+                st.progress(n / total, text=f"{BULAN[i-1]}: {n}/{total}")
 
     with kuartal:
         a, b = st.columns(2)
@@ -1459,6 +1478,11 @@ elif page == "Progress":
         with b:
             st.subheader(f"Action plan {YEAR}")
             bar_chart(QS, [rata([float(t["done"]) for t in data["tasks"] if t["q"] == q]) for q in QS], MATCHA)
+        st.subheader("Quarterly routines")
+        for q in QS:
+            n, total = rutin_pct("quarterly", f"{tahun}-{q}")
+            if total:
+                st.progress(n / total, text=f"{q}: {n}/{total}")
 
 elif page == "Journal":
     st.subheader("📔 Journal")
@@ -1537,3 +1561,4 @@ else:  # Backup
         else:
             data = baru
             refresh("Data restored")
+                 
