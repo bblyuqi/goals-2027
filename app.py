@@ -569,10 +569,10 @@ def planning():
 
 def hari_ini_dashboard():
     kiri, kanan = st.columns(2)
-    with kiri.container(border=True, height=200):
+    with kiri.container(border=True):
         st.markdown("**📌 Today focus**")
         st.write(focus_today(today))
-    with kanan.container(border=True, height=200):
+    with kanan.container(border=True):
         st.markdown("**📝 What to do**")
         daftar = [x for x in data.get("planning", []) if x["date"] == today.isoformat()]
         for i, x in sorted(enumerate(daftar), key=lambda p: p[1]["start"] or "99"):
