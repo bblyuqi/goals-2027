@@ -69,7 +69,7 @@ def cek_password():
         password = None
     if not password or st.session_state.get("masuk"):
         return
-    st.title("🍓 My 2027 Goals")
+    st.title("🍓 2027 Salsa's Journey")
     isi = st.text_input("Password", type="password")
     if isi == password:
         st.session_state.masuk = True
