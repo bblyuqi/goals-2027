@@ -16,6 +16,10 @@ FILE = Path(__file__).parent / "data.json"
 PINK, PINK_SOFT, MATCHA, MATCHA_SOFT, INK = "#D9486E", "#F8C8D4", "#6F8F4E", "#E6F0DA", "#3B2F32"
 BULAN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 QS = ["Q1", "Q2", "Q3", "Q4"]
+SHOLAT_ID = "d01"  # daily routine that gets the prayer detail
+WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
+STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
+MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
 
 st.set_page_config(page_title="My 2027 Goals", page_icon="🍓", layout="wide")
 
@@ -90,7 +94,7 @@ def data_awal():
             for t in items:
                 tasks.append({"id": f"t{len(tasks)}", "goal": code, "q": q, "task": t, "done": False})
     habits = [{"id": i, "nama": n, "goal": g} for i, n, g in HABITS]
-    return {"goals": goals, "krs": krs, "tasks": tasks, "habits": habits, "log": {}, "catatan": {}, "extra": [], "jurnal": {}, "checks": {},
+    return {"goals": goals, "krs": krs, "tasks": tasks, "habits": habits, "log": {}, "catatan": {}, "extra": [], "jurnal": {}, "checks": {}, "sholat": {},
             "routines": routines_awal(), "plan_version": 2}
 
 
@@ -100,6 +104,7 @@ def load():
         d.setdefault("extra", [])  # data lama belum punya Little Wins / Journal
         d.setdefault("jurnal", {})
         d.setdefault("checks", {})
+        d.setdefault("sholat", {})
         d.setdefault("routines", routines_awal())
         for n, t in enumerate(d["tasks"]):
             t.setdefault("id", f"old-t{n}")
@@ -147,6 +152,15 @@ def goal_pct(code):
     return rata(parts)
 
 
+def mens(key):
+    return data["sholat"].get(key, {}).get("mode") == "mens"
+
+
+def ids_hari(key):
+    """Daily routines that count on this date: prayer is left out during a period."""
+    return [h["id"] for h in data["habits"] if not (h["id"] == SHOLAT_ID and mens(key))]
+
+
 def habit_pct(mulai, akhir, habit_id=None):
     """Persentase habit tercentang pada rentang tanggal (hanya sampai hari ini)."""
     akhir = min(akhir, today)
@@ -154,11 +168,14 @@ def habit_pct(mulai, akhir, habit_id=None):
     if akhir < mulai or not ids:
         return 0.0
     hari = (akhir - mulai).days + 1
-    done = 0
+    done = total = 0
     for n in range(hari):
-        cek = data["log"].get((mulai + timedelta(n)).isoformat(), [])
-        done += sum(i in cek for i in ids)
-    return done / (hari * len(ids))
+        key = (mulai + timedelta(n)).isoformat()
+        berlaku = [i for i in ids if i in ids_hari(key)]
+        cek = data["log"].get(key, [])
+        done += sum(i in cek for i in berlaku)
+        total += len(berlaku)
+    return done / total if total else 0.0
 
 
 def bulan_range(tahun, m):
@@ -302,7 +319,8 @@ def hapus_item(daftar, item_id):
 
 
 SEP = " • "
-GRID_COLS = ["q1", "q2", "q3", "q4"]
+GRID_Q = ["Plan"] + QS
+GRID_COLS = ["plan", "q1", "q2", "q3", "q4"]
 
 
 def poin(teks):
@@ -321,7 +339,7 @@ def html_list(items):
 
 def plan_preview():
     """Read-only version of the table: every point on its own line, ✅ = done."""
-    head = ["Area & Vision", "Goal", "Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)",
+    head = ["Area & Vision", "Goal", "Action Plan", "Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)",
             "Q4 (Oct-Dec)", "Key Results"]
     rows = ""
     for a, (area, icon, vision) in AREAS.items():
@@ -332,7 +350,7 @@ def plan_preview():
             if n == 0:
                 rows += f'<td rowspan="{len(codes)}"><b>{icon} {area}</b><br><i>{html.escape(vision)}</i></td>'
             rows += f"<td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
-            for q in QS:
+            for q in GRID_Q:
                 items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
                 rows += f"<td><ol>{html_list(items)}</ol></td>"
             krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
@@ -341,7 +359,7 @@ def plan_preview():
     for code in other:
         g = data["goals"][code]
         rows += f"<tr><td><b>✨ Other</b></td><td><b>{'🏆' if g['selesai'] else '⬜'} {code}</b><br>{html.escape(g['nama'])}</td>"
-        for q in QS:
+        for q in GRID_Q:
             items = [(t["task"], t["done"]) for t in data["tasks"] if t["goal"] == code and t["q"] == q]
             rows += f"<td><ol>{html_list(items)}</ol></td>"
         krs = [(k["kr"], kr_pct(k) >= 1) for k in data["krs"] if k["goal"] == code]
@@ -364,9 +382,7 @@ def simpan_plan(records):
         goals[code] = {**data["goals"].get(code, {}), "nama": nama, "selesai": selesai}
         if not selesai:
             goals[code]["done_date"] = ""
-        # the Action Plan steps are not in the table: keep them as they are
-        tasks += [t for t in old_tasks if t["goal"] == code and t["q"] == "Plan"]
-        for q, col in zip(QS, GRID_COLS):
+        for q, col in zip(GRID_Q, GRID_COLS):
             for teks in poin(r[col] if isinstance(r[col], str) else ""):
                 lama = next((t for t in old_tasks if t["id"] not in dipakai and t["goal"] == code
                              and t["q"] == q and t["task"] == teks), None)
@@ -402,13 +418,14 @@ def plan_grid():
     df = pd.DataFrame([{
         "done": data["goals"][c]["selesai"], "code": c, "area": area_label(c), "goal": data["goals"][c]["nama"],
         **{col: SEP.join(t["task"] for t in data["tasks"] if t["goal"] == c and t["q"] == q)
-           for q, col in zip(QS, GRID_COLS)},
+           for q, col in zip(GRID_Q, GRID_COLS)},
         "kr": SEP.join(k["kr"] for k in data["krs"] if k["goal"] == c)} for c in codes],
         columns=["done", "code", "area", "goal"] + GRID_COLS + ["kr"])
     cfg = {"done": st.column_config.CheckboxColumn("✔", default=False, width="small"),
            "code": st.column_config.TextColumn("Code", width="small", required=True),
            "area": st.column_config.TextColumn("Area", width="medium"),
            "goal": st.column_config.TextColumn("Goal", width="large", required=True),
+           "plan": st.column_config.TextColumn("Action Plan", width="large"),
            "q1": st.column_config.TextColumn("Q1 (Jan-Mar)", width="large"),
            "q2": st.column_config.TextColumn("Q2 (Apr-Jun)", width="large"),
            "q3": st.column_config.TextColumn("Q3 (Jul-Sep)", width="large"),
@@ -423,21 +440,6 @@ def plan_grid():
     if st.button("💾 Save table", type="primary"):
         simpan_plan(edit.to_dict("records"))
         refresh("Table saved")
-
-
-def focus_list(q):
-    """Items still to do in quarter q, grouped by area, then goal, with the action items as sub-points."""
-    teks, jumlah = "", 0
-    for a in list(AREAS) + sorted({c[:2] for c in data["goals"]} - set(AREAS)):
-        blok = ""
-        for code in [c for c in data["goals"] if c.startswith(a)]:
-            todo = [t["task"] for t in data["tasks"] if t["goal"] == code and t["q"] == q and not t["done"]]
-            if todo:
-                jumlah += len(todo)
-                blok += f"- **{data['goals'][code]['nama']}**\n" + "".join(f"    - {t}\n" for t in todo)
-        if blok:
-            teks += f"\n##### {area_label(a)}\n{blok}"
-    return teks, jumlah
 
 
 cek_password()
@@ -463,7 +465,7 @@ if page == "Dashboard":
     with plan:
         codes = list(data["goals"])
         hari_ini = data["log"].get(today.isoformat(), [])
-        ids = [h["id"] for h in data["habits"]]
+        ids = ids_hari(today.isoformat())
         n_hari = sum(i in hari_ini for i in ids)
         c1, c2, c3, c4 = st.columns(4)
         total = rata([goal_pct(c) for c in codes])
@@ -486,12 +488,11 @@ if page == "Dashboard":
         with kanan:
             q_now = 0 if today.year < YEAR else (today.month - 1) // 3
             st.subheader(f"{QS[q_now]} focus: still to do")
-            teks, jumlah = focus_list(QS[q_now])
+            todo = [t for t in data["tasks"] if t["q"] == QS[q_now] and not t["done"]]
             with st.container(height=400):
-                if jumlah:
-                    st.caption(f"{jumlah} action items left")
-                    st.markdown(teks)
-                else:
+                for t in todo:
+                    st.markdown(f"- **{data['goals'][t['goal']]['nama']}**: {t['task']}")
+                if not todo:
                     st.success("All action items for this quarter are done! 🎉")
         if data.get("plan_version") != 2:
             st.info("You still have the old plan. Go to Backup to switch to your new table.")
@@ -539,15 +540,41 @@ elif page == "Check-in":
         key = tgl.isoformat()
         st.info(f"Today's focus ({tgl:%A}): **{focus_today(tgl)}**")
         cek = set(data["log"].get(key, []))
+        cek = set(data["log"].get(key, []))
+        ada_sholat = any(h["id"] == SHOLAT_ID for h in data["habits"])
+        if ada_sholat:
+            st.markdown("**Prayer**")
+            rec = data["sholat"].get(key, {})
+            mode = st.selectbox("Today I am on", list(MODE), format_func=MODE.get,
+                                index=list(MODE).index(rec.get("mode", "sholat")), key=f"mode_{v}_{key}")
+            isi = {w: rec.get(w, "") for w in WAKTU}
+            if mode == "sholat":
+                for kolom, w in zip(st.columns(5), WAKTU):
+                    isi[w] = kolom.selectbox(w, list(STATUS), format_func=STATUS.get,
+                                             index=list(STATUS).index(isi[w]), key=f"s_{v}_{key}_{w}")
+            else:
+                st.caption("Period day: prayer is not counted, so your percentage won't drop.")
+            baru_rec = {"mode": mode, **isi}
+            # only save once something is chosen, so older ticks are not erased
+            if baru_rec != rec and (rec or mode == "mens" or any(isi.values())):
+                data["sholat"][key] = baru_rec
+                cek.discard(SHOLAT_ID)
+                if mode == "sholat" and all(isi.values()):
+                    cek.add(SHOLAT_ID)
+                data["log"][key] = list(cek)
+                save()
+        st.markdown("**Other routines**")
         cols = st.columns(2)
-        baru = []
-        for n, h in enumerate(data["habits"]):
+        baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
+        lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID]
+        for n, h in enumerate(lain):
             if cols[n % 2].checkbox(h["nama"], value=h["id"] in cek, key=f"h_{v}_{key}_{h['id']}"):
                 baru.append(h["id"])
-        if set(baru) != cek & {h["id"] for h in data["habits"]}:
+        aktif = set(ids_hari(key))
+        if set(baru) != cek & aktif:
             data["log"][key] = baru
             save()
-        card("Done", f"{len(baru)}/{len(data['habits'])}", len(baru) / max(len(data["habits"]), 1))
+        card("Done", f"{len(baru)}/{len(aktif)}", len(baru) / max(len(aktif), 1))
         catatan = st.text_area("Quick note", data["catatan"].get(key, ""), key=f"c_{v}_{key}")
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
@@ -705,18 +732,23 @@ elif page == "Progress":
         mulai, akhir = bulan_range(tahun, m)
         hari = [mulai + timedelta(n) for n in range(akhir.day)]
         ids = [h["id"] for h in data["habits"]]
-        z = [[1 if h in data["log"].get(d.isoformat(), []) else 0 for d in hari] for h in ids]
+        z = [[0.5 if h == SHOLAT_ID and mens(d.isoformat()) else
+              int(h in data["log"].get(d.isoformat(), [])) for d in hari] for h in ids]
         if ids:
             fig = go.Figure(go.Heatmap(
                 z=z, x=[d.day for d in hari], y=[h["nama"] for h in data["habits"]], zmin=0, zmax=1,
-                colorscale=[[0, "#F6E3E6"], [1, MATCHA]], showscale=False, xgap=3, ygap=3,
+                colorscale=[[0, "#F6E3E6"], [0.5, PINK], [1, MATCHA]], showscale=False, xgap=3, ygap=3,
                 hovertemplate="%{y}<br>Day %{x}<extra></extra>"))
             fig.update_layout(height=80 + 32 * len(ids), margin=dict(l=10, r=10, t=10, b=10),
                               paper_bgcolor="rgba(0,0,0,0)", font=dict(color=INK))
             fig.update_yaxes(autorange="reversed")
             fig.update_xaxes(dtick=1)
             st.plotly_chart(fig, config={"displayModeBar": False})
-            st.caption("Green = done")
+            st.caption("Green = done, dark pink = period day")
+        rekap = [data["sholat"].get(d.isoformat(), {}) for d in hari]
+        sholat = [x.get(w) for x in rekap if x.get("mode") == "sholat" for w in WAKTU]
+        st.markdown(f"**Prayer this month:** {sholat.count('tepat')} on time, {sholat.count('qada')} qada, "
+                    f"{sum(x.get('mode') == 'mens' for x in rekap)} period days")
         catatan = {k: t for k, t in data["catatan"].items() if k.startswith(f"{tahun}-{m:02d}") and t.strip()}
         for k in sorted(catatan, reverse=True):
             st.markdown(f"**{k[8:]} {BULAN[m-1]}**: {catatan[k]}")
@@ -822,7 +854,7 @@ else:  # Backup
                  "replaced. Journal, Little Wins and daily history are kept. Download a backup first.")
         if st.checkbox("I have downloaded a backup") and st.button("Switch now"):
             baru = data_awal()
-            for f in ("log", "catatan", "extra", "jurnal", "checks"):
+            for f in ("log", "catatan", "extra", "jurnal", "checks", "sholat"):
                 baru[f] = data[f]
             data = baru
             refresh("Switched to the new plan")
@@ -833,6 +865,7 @@ else:  # Backup
             baru.setdefault("extra", [])
             baru.setdefault("jurnal", {})
             baru.setdefault("checks", {})
+            baru.setdefault("sholat", {})
             baru.setdefault("routines", routines_awal())
             assert set(data_awal()) <= set(baru)
         except Exception:
