@@ -23,7 +23,7 @@ QS = ["Q1", "Q2", "Q3", "Q4"]
 SHOLAT_ID = "d01"  # daily routine that gets the prayer detail
 WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
 STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
-MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, only on period days
+MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, every day
 MATSURAT_ID = "matsurat"
 MATSURAT_STATUS = {"": "Not yet", "done": "✅ Done"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
@@ -172,7 +172,7 @@ def libur_saat_mens(h):
 
 def ids_hari(key):
     """Daily routines that count on this date: prayer is left out during a period."""
-    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))] + ([MATSURAT_ID] if mens(key) else [])
+    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))] + [MATSURAT_ID]
 
 
 def habit_pct(mulai, akhir, habit_id=None):
@@ -841,6 +841,8 @@ if page == "Dashboard":
     countdown()
     plan, recap = st.tabs(["🎯 Overview", "📊 Quarter Recap"])
     with plan:
+        if today.weekday() == 4:  # Friday
+            st.success("🤲 **Jumat berkah!** Jangan lupa sedekah hari ini.")
         hari_ini_dashboard()
         codes = list(data["goals"])
         hari_ini = data["log"].get(today.isoformat(), [])
@@ -937,17 +939,17 @@ elif page == "Check-in":
                                              index=list(STATUS).index(isi[w]), key=f"s_{v}_{key}_{w}")
             else:
                 st.caption("Period day: prayer is not counted, so your percentage won't drop.")
-                st.markdown("**Al-Ma'tsurat Pagi & Petang**")
-                for kolom, w in zip(st.columns(2), MATSURAT):
-                    isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
-                                             index=list(MATSURAT_STATUS).index(isi[w]), key=f"mt_{v}_{key}_{w}")
+            st.markdown("**Al-Ma'tsurat Pagi & Petang**")
+            for kolom, w in zip(st.columns(2), MATSURAT):
+                isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
+                                         index=list(MATSURAT_STATUS).index(isi[w]), key=f"mt_{v}_{key}_{w}")
             baru_rec = {"mode": mode, **isi}
             # only save once something is chosen, so older ticks are not erased
             if baru_rec != rec and (rec or mode == "mens" or any(isi.values())):
                 data["sholat"][key] = baru_rec
                 cek.discard(SHOLAT_ID)
                 cek.discard(MATSURAT_ID)
-                if mode == "mens" and all(isi[w] for w in MATSURAT):
+                if all(isi[w] for w in MATSURAT):
                     cek.add(MATSURAT_ID)
                 if mode == "sholat" and all(isi[w] for w in WAKTU):
                     cek.add(SHOLAT_ID)
@@ -956,7 +958,7 @@ elif page == "Check-in":
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
         lain = [h for h in data["habits"] if h["id"] != SHOLAT_ID and not (mens(key) and libur_saat_mens(h))]
-        if mens(key) and MATSURAT_ID in cek:
+        if ada_sholat and MATSURAT_ID in cek:
             baru.append(MATSURAT_ID)
         notes = data.get("catatan_rutin", {}).get(key, {})
         for h in lain:
