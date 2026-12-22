@@ -396,7 +396,7 @@ def detail_ibadah(key, cek):
     with st.form(f"buku_{v}_{key}", border=False):  # the button sends both boxes at once
         c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="bottom")
         judul = c1.text_input("Book title", lama.get("judul", ""), key=f"bj_{v}_{key}").strip()
-        hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="10-25", key=f"bh_{v}_{key}").strip()
+        hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="e.g. 10-25", key=f"bh_{v}_{key}").strip()
         c3.form_submit_button("Save book", use_container_width=True)
     if judul and hal:
         st.caption(f"Saved: {judul}, pages {hal}")
@@ -434,8 +434,9 @@ def belum_diisi(key):
             kurang.append("Ngaji")
     if aktif & set(rutin_detail("buku")):
         buku = isi.get("buku", {})
-        if not (buku.get("judul") and buku.get("halaman")):
-            kurang.append("Read a book (title and pages)")
+        kosong = [n for n, k in (("Book title", "judul"), ("Pages", "halaman")) if not buku.get(k)]
+        if kosong:
+            kurang.append(f"Read a book ({' and '.join(kosong)} still empty)")
     return kurang
 
 
