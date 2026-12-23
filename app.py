@@ -22,10 +22,9 @@ BULAN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "
 QS = ["Q1", "Q2", "Q3", "Q4"]
 SHOLAT_ID = "d01"  # daily routine that gets the prayer detail
 WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
-STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
+STATUS = {"": "Choose...", "tepat": "✅ On time", "qada": "🕒 Qada", "belum": "❌ Not yet"}
 MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, every day
 MATSURAT_ID = "matsurat"
-MATSURAT_STATUS = {"": "Not yet", "done": "✅ Done"}
 # "belum" (Not yet) counts as answered (the day can be saved) but not as done
 MATSURAT_PILIHAN = {"": "Choose...", "done": "✅ Done", "belum": "❌ Not yet"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
@@ -353,43 +352,50 @@ def detail_ibadah(key, cek):
         lama = semua.get("dzikir", {})
         isi = {}
         for kolom, w in zip(st.columns(5), WAKTU):
-            isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
-                                     index=list(MATSURAT_STATUS).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
+            isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
+                                     index=list(MATSURAT_PILIHAN).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
         if lama or any(isi.values()):
-            baru["dzikir"], selesai["dzikir"] = isi, all(isi.values())
+            baru["dzikir"], selesai["dzikir"] = isi, all(x == "done" for x in isi.values())
 
         st.markdown("**📖 Ngaji**")
         lama = semua.get("ngaji") or []
         if isinstance(lama, dict):  # older data holds a single surat
             lama = [lama]
-        n_key = f"ngn_{v}_{key}"
-        jumlah = st.session_state.setdefault(n_key, max(len(lama), 1))
+        pilihan_ngaji = {"": "Choose...", "yes": "✅ Yes", "belum": "❌ Not yet"}
+        jawab = semua.get("ngaji_jawab") or ("yes" if lama else "")
+        ngaji = st.selectbox("Did you do ngaji today?", list(pilihan_ngaji), format_func=pilihan_ngaji.get,
+                             index=list(pilihan_ngaji).index(jawab), key=f"nj_{v}_{key}")
+        if ngaji != jawab:
+            baru["ngaji_jawab"], selesai["ngaji"] = ngaji, ngaji == "yes" and bool(lama)
         isi, hapus = [], None
-        for r in range(jumlah):
-            ada = lama[r] if r < len(lama) else {}
-            c1, c2, c3, c4 = st.columns([6, 2, 2, 1], vertical_alignment="bottom")
-            no = c1.selectbox("Surat", range(len(SURAT)), index=ada.get("surat"), placeholder="Choose surat",
-                              format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}_{r}")
-            if no is not None:
-                pilihan = list(range(1, SURAT[no][1] + 1))
-                sama = ada.get("surat") == no
-                dari = c2.selectbox("From ayat", pilihan, index=ada["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{r}_{no}")
-                sampai = c3.selectbox("To ayat", pilihan, index=ada["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{r}_{no}")
-                isi.append({"surat": no, "dari": dari, "sampai": sampai})
-                if sampai < dari:
-                    st.warning("'To ayat' is smaller than 'From ayat'.")
-            if (no is not None or jumlah > 1) and c4.button("🗑️", key=f"nh_{v}_{key}_{r}", help="Remove this surat"):
-                hapus = r
-        if st.button("➕ Add another surat", key=f"nt_{v}_{key}", disabled=len(isi) < jumlah):
-            st.session_state[n_key] = jumlah + 1
-            st.rerun()
-        if hapus is not None and hapus < len(isi):
-            isi.pop(hapus)
-        if isi:
-            baru["ngaji"], selesai["ngaji"] = isi, all(x["sampai"] >= x["dari"] for x in isi)
-        elif lama:
-            baru.pop("ngaji", None)
-            selesai["ngaji"] = False
+        if ngaji == "yes":
+            n_key = f"ngn_{v}_{key}"
+            jumlah = st.session_state.setdefault(n_key, max(len(lama), 1))
+            for r in range(jumlah):
+                ada = lama[r] if r < len(lama) else {}
+                c1, c2, c3, c4 = st.columns([6, 2, 2, 1], vertical_alignment="bottom")
+                no = c1.selectbox("Surat", range(len(SURAT)), index=ada.get("surat"), placeholder="Choose surat",
+                                  format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}_{r}")
+                if no is not None:
+                    pilihan = list(range(1, SURAT[no][1] + 1))
+                    sama = ada.get("surat") == no
+                    dari = c2.selectbox("From ayat", pilihan, index=ada["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{r}_{no}")
+                    sampai = c3.selectbox("To ayat", pilihan, index=ada["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{r}_{no}")
+                    isi.append({"surat": no, "dari": dari, "sampai": sampai})
+                    if sampai < dari:
+                        st.warning("'To ayat' is smaller than 'From ayat'.")
+                if (no is not None or jumlah > 1) and c4.button("🗑️", key=f"nh_{v}_{key}_{r}", help="Remove this surat"):
+                    hapus = r
+            if st.button("➕ Add another surat", key=f"nt_{v}_{key}", disabled=len(isi) < jumlah):
+                st.session_state[n_key] = jumlah + 1
+                st.rerun()
+            if hapus is not None and hapus < len(isi):
+                isi.pop(hapus)
+            if isi:
+                baru["ngaji"], selesai["ngaji"] = isi, all(x["sampai"] >= x["dari"] for x in isi)
+            elif lama:
+                baru.pop("ngaji", None)
+                selesai["ngaji"] = False
 
     st.markdown("**📚 Read a book**")
     lama = semua.get("buku", {})
@@ -413,7 +419,7 @@ def detail_ibadah(key, cek):
     if baru != semua:
         data.setdefault("ibadah", {})[key] = baru
         for jenis, beres in selesai.items():
-            if baru.get(jenis) != semua.get(jenis):
+            if baru.get(jenis) != semua.get(jenis) or (jenis == "ngaji" and baru.get("ngaji_jawab") != semua.get("ngaji_jawab")):
                 for i in rutin_detail(jenis):
                     cek.add(i) if beres else cek.discard(i)
         data["log"][key] = list(cek)
@@ -434,7 +440,7 @@ def belum_diisi(key):
         kurang += [f"Al-Ma'tsurat {w}" for w in MATSURAT if not rec.get(w)]
     if aktif & set(rutin_detail("dzikir")):
         kurang += [f"Dzikir + doa {w}" for w in WAKTU if not isi.get("dzikir", {}).get(w)]
-    if aktif & set(rutin_detail("ngaji")):
+    if aktif & set(rutin_detail("ngaji")) and isi.get("ngaji_jawab") != "belum":
         ngaji = isi.get("ngaji") or []
         ngaji = [ngaji] if isinstance(ngaji, dict) else ngaji
         if not ngaji or any(x["sampai"] < x["dari"] for x in ngaji):
@@ -1109,7 +1115,7 @@ elif page == "Check-in":
                 cek.discard(MATSURAT_ID)
                 if all(isi[w] == "done" for w in MATSURAT):
                     cek.add(MATSURAT_ID)
-                if mode == "sholat" and all(isi[w] for w in WAKTU):
+                if mode == "sholat" and all(isi[w] in ("tepat", "qada") for w in WAKTU):
                     cek.add(SHOLAT_ID)
                 data["log"][key] = list(cek)
                 save()
