@@ -348,11 +348,15 @@ def detail_ibadah(key, cek):
     semua = data.get("ibadah", {}).get(key, {})
     baru, selesai = dict(semua), {}
     st.markdown("**📌 Today focus**")
-    lama = semua.get("fokus", "")
-    fokus = st.selectbox(focus_today(date.fromisoformat(key)), list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
-                         index=list(MATSURAT_PILIHAN).index(lama), key=f"fk_{v}_{key}")
+    st.caption(focus_today(date.fromisoformat(key)))
+    lama = semua.get("fokus_teks", "")
+    with st.form(f"fokus_{v}_{key}", border=False):  # the button makes sure the text is sent
+        fokus = st.text_area("What did you do for today's focus?", lama, key=f"fk_{v}_{key}").strip()
+        st.form_submit_button("Save focus")
     if fokus != lama:
-        baru["fokus"] = fokus
+        baru["fokus_teks"] = fokus
+    if fokus:
+        st.caption("Saved ✅")
     if not mens(key):
         st.markdown("**📿 Dzikir + doa**")
         lama = semua.get("dzikir", {})
@@ -439,7 +443,7 @@ def belum_diisi(key):
     aktif = set(ids_hari(key))
     rec = data["sholat"].get(key, {})
     isi = data.get("ibadah", {}).get(key, {})
-    kurang = [] if isi.get("fokus") else ["Today focus"]
+    kurang = [] if isi.get("fokus_teks") else ["Today focus"]
     if SHOLAT_ID in aktif:
         kurang += [f"Sholat {w}" for w in WAKTU if not rec.get(w)]
     if MATSURAT_ID in aktif:
