@@ -26,8 +26,8 @@ STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
 MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, every day
 MATSURAT_ID = "matsurat"
 MATSURAT_STATUS = {"": "Not yet", "done": "✅ Done"}
-# "belum" counts as answered (the day can be saved) but not as done
-MATSURAT_PILIHAN = {"": "Choose...", "done": "✅ Done", "belum": "❌ Belum"}
+# "belum" (Not yet) counts as answered (the day can be saved) but not as done
+MATSURAT_PILIHAN = {"": "Choose...", "done": "✅ Done", "belum": "❌ Not yet"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
 
 st.set_page_config(page_title="My 2027 Goals", page_icon="🍓", layout="wide")
@@ -393,15 +393,22 @@ def detail_ibadah(key, cek):
 
     st.markdown("**📚 Read a book**")
     lama = semua.get("buku", {})
-    with st.form(f"buku_{v}_{key}", border=False):  # the button sends both boxes at once
-        c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="bottom")
-        judul = c1.text_input("Book title", lama.get("judul", ""), key=f"bj_{v}_{key}").strip()
-        hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="e.g. 10-25", key=f"bh_{v}_{key}").strip()
-        c3.form_submit_button("Save book", use_container_width=True)
-    if judul and hal:
-        st.caption(f"Saved: {judul}, pages {hal}")
-    if lama or judul or hal:
-        baru["buku"], selesai["buku"] = {"judul": judul, "halaman": hal}, bool(judul and hal)
+    pilihan = {"": "Choose...", "yes": "✅ Yes", "belum": "❌ Not yet"}
+    awal = lama.get("baca") or ("yes" if lama.get("judul") else "")  # older data has no answer stored
+    baca = st.selectbox("Did you read a book today?", list(pilihan), format_func=pilihan.get,
+                        index=list(pilihan).index(awal), key=f"br_{v}_{key}")
+    judul, hal = lama.get("judul", ""), lama.get("halaman", "")
+    if baca == "yes":
+        with st.form(f"buku_{v}_{key}", border=False):  # the button sends both boxes at once
+            c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="bottom")
+            judul = c1.text_input("Book title", judul, key=f"bj_{v}_{key}").strip()
+            hal = c2.text_input("Pages", hal, placeholder="e.g. 10-25", key=f"bh_{v}_{key}").strip()
+            c3.form_submit_button("Save book", use_container_width=True)
+        if judul and hal:
+            st.caption(f"Saved: {judul}, pages {hal}")
+    if lama or baca:
+        baru["buku"] = {"baca": baca, "judul": judul, "halaman": hal}
+        selesai["buku"] = baca == "yes" and bool(judul and hal)
 
     if baru != semua:
         data.setdefault("ibadah", {})[key] = baru
@@ -434,7 +441,13 @@ def belum_diisi(key):
             kurang.append("Ngaji")
     if aktif & set(rutin_detail("buku")):
         buku = isi.get("buku", {})
-        kosong = [n for n, k in (("Book title", "judul"), ("Pages", "halaman")) if not buku.get(k)]
+        if buku.get("baca") == "belum":
+            kosong = []
+        elif not (buku.get("baca") or buku.get("judul")):
+            kurang.append("Read a book")
+            kosong = []
+        else:
+            kosong = [n for n, k in (("Book title", "judul"), ("Pages", "halaman")) if not buku.get(k)]
         if kosong:
             kurang.append(f"Read a book ({' and '.join(kosong)} still empty)")
     return kurang
