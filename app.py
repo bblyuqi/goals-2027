@@ -344,28 +344,19 @@ def rutin_detail(jenis):
     return [h["id"] for h in data["habits"] if h["id"] != SHOLAT_ID and re.search(DETAIL[jenis], h["nama"], re.IGNORECASE)]
 
 
-def detail_ibadah(key, cek):
+def detail_ibadah(key, cek, tempat_dzikir=None):
     semua = data.get("ibadah", {}).get(key, {})
     baru, selesai = dict(semua), {}
-    st.markdown("**📌 Today focus**")
-    st.caption(focus_today(date.fromisoformat(key)))
-    lama = semua.get("fokus_teks", "")
-    with st.form(f"fokus_{v}_{key}", border=False):  # the button makes sure the text is sent
-        fokus = st.text_area("What did you do for today's focus?", lama, key=f"fk_{v}_{key}").strip()
-        st.form_submit_button("Save focus")
-    if fokus != lama:
-        baru["fokus_teks"] = fokus
-    if fokus:
-        st.caption("Saved ✅")
     if not mens(key):
-        st.markdown("**📿 Dzikir + doa**")
-        lama = semua.get("dzikir", {})
-        isi = {}
-        for kolom, w in zip(st.columns(5), WAKTU):
-            isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
-                                     index=list(MATSURAT_PILIHAN).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
-        if lama or any(isi.values()):
-            baru["dzikir"], selesai["dzikir"] = isi, all(x == "done" for x in isi.values())
+        with tempat_dzikir or st.container():
+            st.markdown("**📿 Dzikir + doa**")
+            lama = semua.get("dzikir", {})
+            isi = {}
+            for kolom, w in zip(st.columns(5), WAKTU):
+                isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
+                                         index=list(MATSURAT_PILIHAN).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
+            if lama or any(isi.values()):
+                baru["dzikir"], selesai["dzikir"] = isi, all(x == "done" for x in isi.values())
 
         st.markdown("**📖 Ngaji**")
         lama = semua.get("ngaji") or []
@@ -426,6 +417,16 @@ def detail_ibadah(key, cek):
         baru["buku"] = {"baca": baca, "judul": judul, "halaman": hal}
         selesai["buku"] = baca == "yes" and bool(judul and hal)
 
+    st.markdown("**📌 Today focus**")
+    st.caption(focus_today(date.fromisoformat(key)))
+    lama = semua.get("fokus_teks", "")
+    with st.form(f"fokus_{v}_{key}", border=False):  # the button makes sure the text is sent
+        fokus = st.text_area("What did you do for today's focus?", lama, key=f"fk_{v}_{key}").strip()
+        st.form_submit_button("Save focus")
+    if fokus != lama:
+        baru["fokus_teks"] = fokus
+    if fokus:
+        st.caption("Saved ✅")
     if baru != semua:
         data.setdefault("ibadah", {})[key] = baru
         for jenis, beres in selesai.items():
@@ -1100,6 +1101,7 @@ elif page == "Check-in":
         st.info(f"Today's focus ({tgl:%A}): **{focus_today(tgl)}**")
         cek = set(data["log"].get(key, []))
         cek = set(data["log"].get(key, []))
+        tempat_dzikir = None
         ada_sholat = SHOLAT_ID in {h["id"] for h in data["habits"] if aktif_pada(h, key)}
         if ada_sholat:
             st.markdown("**Prayer**")
@@ -1113,6 +1115,7 @@ elif page == "Check-in":
                                              index=list(STATUS).index(isi[w]), key=f"s_{v}_{key}_{w}")
             else:
                 st.caption("Period day: prayer is not counted, so your percentage won't drop.")
+            tempat_dzikir = st.container()  # filled by detail_ibadah: sholat, dzikir, then Al-Ma'tsurat
             st.markdown("**Al-Ma'tsurat Pagi & Petang**")
             for kolom, w in zip(st.columns(2), MATSURAT):
                 isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
@@ -1129,7 +1132,7 @@ elif page == "Check-in":
                     cek.add(SHOLAT_ID)
                 data["log"][key] = list(cek)
                 save()
-        detail_ibadah(key, cek)
+        detail_ibadah(key, cek, tempat_dzikir)
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
         lain = [h for h in data["habits"] if h["id"] not in (SHOLAT_ID, MATSURAT_ID) and h["id"] in ids_hari(key)]
