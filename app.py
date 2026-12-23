@@ -347,6 +347,12 @@ def rutin_detail(jenis):
 def detail_ibadah(key, cek):
     semua = data.get("ibadah", {}).get(key, {})
     baru, selesai = dict(semua), {}
+    st.markdown("**📌 Today focus**")
+    lama = semua.get("fokus", "")
+    fokus = st.selectbox(focus_today(date.fromisoformat(key)), list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
+                         index=list(MATSURAT_PILIHAN).index(lama), key=f"fk_{v}_{key}")
+    if fokus != lama:
+        baru["fokus"] = fokus
     if not mens(key):
         st.markdown("**📿 Dzikir + doa**")
         lama = semua.get("dzikir", {})
@@ -433,7 +439,7 @@ def belum_diisi(key):
     aktif = set(ids_hari(key))
     rec = data["sholat"].get(key, {})
     isi = data.get("ibadah", {}).get(key, {})
-    kurang = []
+    kurang = [] if isi.get("fokus") else ["Today focus"]
     if SHOLAT_ID in aktif:
         kurang += [f"Sholat {w}" for w in WAKTU if not rec.get(w)]
     if MATSURAT_ID in aktif:
