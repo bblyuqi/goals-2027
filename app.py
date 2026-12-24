@@ -22,11 +22,10 @@ BULAN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "
 QS = ["Q1", "Q2", "Q3", "Q4"]
 SHOLAT_ID = "d01"  # daily routine that gets the prayer detail
 WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
-STATUS = {"": "Choose...", "tepat": "✅ On time", "qada": "🕒 Qada", "belum": "❌ Not yet"}
+STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
 MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, every day
 MATSURAT_ID = "matsurat"
-# "belum" (Not yet) counts as answered (the day can be saved) but not as done
-MATSURAT_PILIHAN = {"": "Choose...", "done": "✅ Done", "belum": "❌ Not yet"}
+MATSURAT_STATUS = {"": "Not yet", "done": "✅ Done"}
 MODE = {"sholat": "🕌 Sholat", "mens": "🌸 Mens (period)"}
 
 st.set_page_config(page_title="My 2027 Goals", page_icon="🍓", layout="wide")
@@ -171,19 +170,9 @@ def libur_saat_mens(h):
     return h["id"] == SHOLAT_ID or bool(re.search(r"ngaji|qur.?an|tilawah|tadarus|juz|dzikir|zikir|dhikr|\bdoa\b", h["nama"], re.IGNORECASE))
 
 
-def aktif_pada(h, key):
-    """A routine only counts from the day it was added until the day before it was removed."""
-    return h.get("mulai", "") <= key and key < h.get("akhir", "9999")
-
-
-def aktif_antara(h, mulai, akhir):
-    """True if the routine was active on at least one day of the range."""
-    return h.get("mulai", "") <= akhir.isoformat() and h.get("akhir", "9999") > max(mulai.isoformat(), h.get("mulai", ""))
-
-
 def ids_hari(key):
     """Daily routines that count on this date: prayer is left out during a period."""
-    return [h["id"] for h in data["habits"] if aktif_pada(h, key) and not (libur_saat_mens(h) and mens(key))]
+    return [h["id"] for h in data["habits"] if not (libur_saat_mens(h) and mens(key))]
 
 
 def habit_pct(mulai, akhir, habit_id=None):
@@ -201,21 +190,6 @@ def habit_pct(mulai, akhir, habit_id=None):
         done += sum(i in cek for i in berlaku)
         total += len(berlaku)
     return done / total if total else 0.0
-
-
-def periode_ini(jenis):
-    """Key of the running day, month or quarter, in the same format as the saved ticks."""
-    if jenis == "monthly":
-        return f"{today.year}-{today.month:02d}"
-    if jenis == "quarterly":
-        return f"{today.year}-Q{(today.month - 1) // 3 + 1}"
-    return today.isoformat()
-
-
-def rutin_pct(jenis, key):
-    """(done, total) of the monthly or quarterly routines that were active in that period."""
-    ids = {h["id"] for h in data["routines"][jenis] if aktif_pada(h, key)}
-    return len(ids & set(data["checks"].get(key, []))), len(ids)
 
 
 def bulan_range(tahun, m):
@@ -344,130 +318,52 @@ def rutin_detail(jenis):
     return [h["id"] for h in data["habits"] if h["id"] != SHOLAT_ID and re.search(DETAIL[jenis], h["nama"], re.IGNORECASE)]
 
 
-def detail_ibadah(key, cek, tempat_dzikir=None):
+def detail_ibadah(key, cek):
     semua = data.get("ibadah", {}).get(key, {})
     baru, selesai = dict(semua), {}
     if not mens(key):
-        with tempat_dzikir or st.container():
-            st.markdown("**📿 Dzikir + doa**")
-            lama = semua.get("dzikir", {})
-            isi = {}
-            for kolom, w in zip(st.columns(5), WAKTU):
-                isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
-                                         index=list(MATSURAT_PILIHAN).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
-            if lama or any(isi.values()):
-                baru["dzikir"], selesai["dzikir"] = isi, all(x == "done" for x in isi.values())
+        st.markdown("**📿 Dzikir + doa**")
+        lama = semua.get("dzikir", {})
+        isi = {}
+        for kolom, w in zip(st.columns(5), WAKTU):
+            isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
+                                     index=list(MATSURAT_STATUS).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
+        if lama or any(isi.values()):
+            baru["dzikir"], selesai["dzikir"] = isi, all(isi.values())
 
         st.markdown("**📖 Ngaji**")
-        lama = semua.get("ngaji") or []
-        if isinstance(lama, dict):  # older data holds a single surat
-            lama = [lama]
-        pilihan_ngaji = {"": "Choose...", "yes": "✅ Yes", "belum": "❌ Not yet"}
-        jawab = semua.get("ngaji_jawab") or ("yes" if lama else "")
-        ngaji = st.selectbox("Did you do ngaji today?", list(pilihan_ngaji), format_func=pilihan_ngaji.get,
-                             index=list(pilihan_ngaji).index(jawab), key=f"nj_{v}_{key}")
-        if ngaji != jawab:
-            baru["ngaji_jawab"], selesai["ngaji"] = ngaji, ngaji == "yes" and bool(lama)
-        isi, hapus = [], None
-        if ngaji == "yes":
-            n_key = f"ngn_{v}_{key}"
-            jumlah = st.session_state.setdefault(n_key, max(len(lama), 1))
-            for r in range(jumlah):
-                ada = lama[r] if r < len(lama) else {}
-                c1, c2, c3, c4 = st.columns([6, 2, 2, 1], vertical_alignment="bottom")
-                no = c1.selectbox("Surat", range(len(SURAT)), index=ada.get("surat"), placeholder="Choose surat",
-                                  format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}_{r}")
-                if no is not None:
-                    pilihan = list(range(1, SURAT[no][1] + 1))
-                    sama = ada.get("surat") == no
-                    dari = c2.selectbox("From ayat", pilihan, index=ada["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{r}_{no}")
-                    sampai = c3.selectbox("To ayat", pilihan, index=ada["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{r}_{no}")
-                    isi.append({"surat": no, "dari": dari, "sampai": sampai})
-                    if sampai < dari:
-                        st.warning("'To ayat' is smaller than 'From ayat'.")
-                if (no is not None or jumlah > 1) and c4.button("🗑️", key=f"nh_{v}_{key}_{r}", help="Remove this surat"):
-                    hapus = r
-            if st.button("➕ Add another surat", key=f"nt_{v}_{key}", disabled=len(isi) < jumlah):
-                st.session_state[n_key] = jumlah + 1
-                st.rerun()
-            if hapus is not None and hapus < len(isi):
-                isi.pop(hapus)
-            if isi:
-                baru["ngaji"], selesai["ngaji"] = isi, all(x["sampai"] >= x["dari"] for x in isi)
-            elif lama:
-                baru.pop("ngaji", None)
-                selesai["ngaji"] = False
+        lama = semua.get("ngaji", {})
+        c1, c2, c3 = st.columns([3, 1, 1])
+        no = c1.selectbox("Surat", range(len(SURAT)), index=lama.get("surat"), placeholder="Choose surat",
+                          format_func=lambda i: f"{i + 1}. {SURAT[i][0]}", key=f"ng_{v}_{key}")
+        if no is not None:
+            pilihan = list(range(1, SURAT[no][1] + 1))
+            sama = lama.get("surat") == no
+            dari = c2.selectbox("From ayat", pilihan, index=lama["dari"] - 1 if sama else 0, key=f"nd_{v}_{key}_{no}")
+            sampai = c3.selectbox("To ayat", pilihan, index=lama["sampai"] - 1 if sama else 0, key=f"ns_{v}_{key}_{no}")
+            baru["ngaji"], selesai["ngaji"] = {"surat": no, "dari": dari, "sampai": sampai}, sampai >= dari
+            if sampai < dari:
+                st.warning("'To ayat' is smaller than 'From ayat'.")
+        elif lama:
+            baru.pop("ngaji", None)
+            selesai["ngaji"] = False
 
     st.markdown("**📚 Read a book**")
     lama = semua.get("buku", {})
-    pilihan = {"": "Choose...", "yes": "✅ Yes", "belum": "❌ Not yet"}
-    awal = lama.get("baca") or ("yes" if lama.get("judul") else "")  # older data has no answer stored
-    baca = st.selectbox("Did you read a book today?", list(pilihan), format_func=pilihan.get,
-                        index=list(pilihan).index(awal), key=f"br_{v}_{key}")
-    judul, hal = lama.get("judul", ""), lama.get("halaman", "")
-    if baca == "yes":
-        with st.form(f"buku_{v}_{key}", border=False):  # the button sends both boxes at once
-            c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="bottom")
-            judul = c1.text_input("Book title", judul, key=f"bj_{v}_{key}").strip()
-            hal = c2.text_input("Pages", hal, placeholder="e.g. 10-25", key=f"bh_{v}_{key}").strip()
-            c3.form_submit_button("Save book", use_container_width=True)
-        if judul and hal:
-            st.caption(f"Saved: {judul}, pages {hal}")
-    if lama or baca:
-        baru["buku"] = {"baca": baca, "judul": judul, "halaman": hal}
-        selesai["buku"] = baca == "yes" and bool(judul and hal)
+    c1, c2 = st.columns([3, 1])
+    judul = c1.text_input("Book title", lama.get("judul", ""), key=f"bj_{v}_{key}").strip()
+    hal = c2.text_input("Pages", lama.get("halaman", ""), placeholder="10-25", key=f"bh_{v}_{key}").strip()
+    if lama or judul or hal:
+        baru["buku"], selesai["buku"] = {"judul": judul, "halaman": hal}, bool(judul and hal)
 
-    st.markdown("**📌 Today focus**")
-    st.caption(focus_today(date.fromisoformat(key)))
-    lama = semua.get("fokus_teks", "")
-    with st.form(f"fokus_{v}_{key}", border=False):  # the button makes sure the text is sent
-        fokus = st.text_area("What did you do for today's focus?", lama, key=f"fk_{v}_{key}").strip()
-        st.form_submit_button("Save focus")
-    if fokus != lama:
-        baru["fokus_teks"] = fokus
-    if fokus:
-        st.caption("Saved ✅")
     if baru != semua:
         data.setdefault("ibadah", {})[key] = baru
         for jenis, beres in selesai.items():
-            if baru.get(jenis) != semua.get(jenis) or (jenis == "ngaji" and baru.get("ngaji_jawab") != semua.get("ngaji_jawab")):
+            if baru.get(jenis) != semua.get(jenis):
                 for i in rutin_detail(jenis):
                     cek.add(i) if beres else cek.discard(i)
         data["log"][key] = list(cek)
         save()
-    if not mens(key) and hapus is not None:
-        refresh("Surat removed")
-
-
-def belum_diisi(key):
-    """Blocks that still need input before the day can be saved as complete."""
-    aktif = set(ids_hari(key))
-    rec = data["sholat"].get(key, {})
-    isi = data.get("ibadah", {}).get(key, {})
-    kurang = [] if isi.get("fokus_teks") else ["Today focus"]
-    if SHOLAT_ID in aktif:
-        kurang += [f"Sholat {w}" for w in WAKTU if not rec.get(w)]
-    if MATSURAT_ID in aktif:
-        kurang += [f"Al-Ma'tsurat {w}" for w in MATSURAT if not rec.get(w)]
-    if aktif & set(rutin_detail("dzikir")):
-        kurang += [f"Dzikir + doa {w}" for w in WAKTU if not isi.get("dzikir", {}).get(w)]
-    if aktif & set(rutin_detail("ngaji")) and isi.get("ngaji_jawab") != "belum":
-        ngaji = isi.get("ngaji") or []
-        ngaji = [ngaji] if isinstance(ngaji, dict) else ngaji
-        if not ngaji or any(x["sampai"] < x["dari"] for x in ngaji):
-            kurang.append("Ngaji")
-    if aktif & set(rutin_detail("buku")):
-        buku = isi.get("buku", {})
-        if buku.get("baca") == "belum":
-            kosong = []
-        elif not (buku.get("baca") or buku.get("judul")):
-            kurang.append("Read a book")
-            kosong = []
-        else:
-            kosong = [n for n, k in (("Book title", "judul"), ("Pages", "halaman")) if not buku.get(k)]
-        if kosong:
-            kurang.append(f"Read a book ({' and '.join(kosong)} still empty)")
-    return kurang
 
 
 def tahap():
@@ -637,7 +533,7 @@ FINANCE_AWAL = {
               {"nama": "Laptop", "rp": 10000000, "kapan": "Des'27"},
               {"nama": "Tabungan", "rp": 50000000, "kapan": "Des'27"}],
     "debt": [{"nama": "Ayah", "rp": 1500000}],
-    "target": 25000000, "kapan": "Feb'27",
+    "buffer": 182196, "target": 25000000, "kapan": "Feb'27",
 }
 
 
@@ -709,15 +605,11 @@ def finance():
         st.caption(f"Account should be {rp(total + hutang)} (savings + debt)")
     persen = total / f["target"] if f["target"] else 0
     st.progress(min(persen, 1.0), text=f"**Level to nearest goal: {persen:.0%}** of {rp(f['target'])} by {f['kapan']}")
-    kurang = f["target"] - total
-    if kurang > 0:
-        st.markdown(f"💸 Still **{rp(kurang)}** to reach your target")
-    elif f["target"]:
-        st.markdown("🎉 Target reached!")
     st.caption("Harus punya tabungan 2 kali lipat dari harga barang")
-    c1, c2 = st.columns(2)
-    ketik = {"target": c1.text_input("Nearest goal target", rp(f["target"]), key=f"tar_{v}")}
-    lain = {"kapan": c2.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
+    c1, c2, c3 = st.columns(3)
+    ketik = {"buffer": c1.text_input("Buffer", rp(f["buffer"]), key=f"buf_{v}"),
+             "target": c2.text_input("Nearest goal target", rp(f["target"]), key=f"tar_{v}")}
+    lain = {"kapan": c3.text_input("Target month", f["kapan"], key=f"kpn_{v}")}
     for k, teks in ketik.items():
         n = hitung(teks)
         lain[k] = f[k] if n is None else n
@@ -1101,8 +993,7 @@ elif page == "Check-in":
         st.info(f"Today's focus ({tgl:%A}): **{focus_today(tgl)}**")
         cek = set(data["log"].get(key, []))
         cek = set(data["log"].get(key, []))
-        tempat_dzikir = None
-        ada_sholat = SHOLAT_ID in {h["id"] for h in data["habits"] if aktif_pada(h, key)}
+        ada_sholat = any(h["id"] == SHOLAT_ID for h in data["habits"])
         if ada_sholat:
             st.markdown("**Prayer**")
             rec = data["sholat"].get(key, {})
@@ -1115,28 +1006,27 @@ elif page == "Check-in":
                                              index=list(STATUS).index(isi[w]), key=f"s_{v}_{key}_{w}")
             else:
                 st.caption("Period day: prayer is not counted, so your percentage won't drop.")
-            tempat_dzikir = st.container()  # filled by detail_ibadah: sholat, dzikir, then Al-Ma'tsurat
             st.markdown("**Al-Ma'tsurat Pagi & Petang**")
             for kolom, w in zip(st.columns(2), MATSURAT):
-                isi[w] = kolom.selectbox(w, list(MATSURAT_PILIHAN), format_func=MATSURAT_PILIHAN.get,
-                                         index=list(MATSURAT_PILIHAN).index(isi[w]), key=f"mt_{v}_{key}_{w}")
+                isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
+                                         index=list(MATSURAT_STATUS).index(isi[w]), key=f"mt_{v}_{key}_{w}")
             baru_rec = {"mode": mode, **isi}
             # only save once something is chosen, so older ticks are not erased
             if baru_rec != rec and (rec or mode == "mens" or any(isi.values())):
                 data["sholat"][key] = baru_rec
                 cek.discard(SHOLAT_ID)
                 cek.discard(MATSURAT_ID)
-                if all(isi[w] == "done" for w in MATSURAT):
+                if all(isi[w] for w in MATSURAT):
                     cek.add(MATSURAT_ID)
-                if mode == "sholat" and all(isi[w] in ("tepat", "qada") for w in WAKTU):
+                if mode == "sholat" and all(isi[w] for w in WAKTU):
                     cek.add(SHOLAT_ID)
                 data["log"][key] = list(cek)
                 save()
-        detail_ibadah(key, cek, tempat_dzikir)
+        detail_ibadah(key, cek)
         st.markdown("**Other routines**")
         baru = [SHOLAT_ID] if ada_sholat and SHOLAT_ID in cek and not mens(key) else []
-        lain = [h for h in data["habits"] if h["id"] not in (SHOLAT_ID, MATSURAT_ID) and h["id"] in ids_hari(key)]
-        if MATSURAT_ID in cek and MATSURAT_ID in ids_hari(key):
+        lain = [h for h in data["habits"] if h["id"] not in (SHOLAT_ID, MATSURAT_ID) and not (mens(key) and libur_saat_mens(h))]
+        if ada_sholat and MATSURAT_ID in cek:
             baru.append(MATSURAT_ID)
         notes = data.get("catatan_rutin", {}).get(key, {})
         berdetail = {i for jenis in DETAIL for i in rutin_detail(jenis)}
@@ -1173,22 +1063,10 @@ elif page == "Check-in":
         if st.button("Save note", type="primary"):
             data["catatan"][key] = catatan
             refresh("Note saved")
-        st.divider()
-        kurang = belum_diisi(key)
-        tersimpan = data.get("selesai_hari", {}).get(key, False) and not kurang
-        if tersimpan:
-            st.success("✅ Complete: this day is saved.")
-        elif kurang:
-            st.warning("Still missing: " + ", ".join(kurang))
-        st.caption("Your entries are kept automatically as a draft. Save day unlocks once every block is filled in.")
-        if st.button("💾 Save day", type="primary", disabled=bool(kurang) or tersimpan, key=f"sd_{v}_{key}"):
-            data.setdefault("selesai_hari", {})[key] = True
-            data["catatan"][key] = catatan
-            refresh("Day saved ✅")
         tambahan("Daily", tgl)
 
     def checklist(jenis, key):
-        items = [h for h in data["routines"][jenis] if aktif_pada(h, key)]
+        items = data["routines"][jenis]
         cek = set(data["checks"].get(key, []))
         baru = [h["id"] for h in items
                 if st.checkbox(h["nama"], value=h["id"] in cek, key=f"r_{v}_{key}_{h['id']}")]
@@ -1210,11 +1088,7 @@ elif page == "Check-in":
 
     with st.expander("✏️ Edit routines"):
         jenis = st.radio("List", ["Daily", "Monthly", "Quarterly"], horizontal=True)
-        semua_rutin = data["habits"] if jenis == "Daily" else data["routines"][jenis.lower()]
-        items = [h for h in semua_rutin if "akhir" not in h]
-        satuan = {"Daily": "today", "Monthly": "this month", "Quarterly": "this quarter"}[jenis]
-        st.caption(f"A new routine counts from {satuan}. A removed one stops counting from {satuan}, "
-                   "and its past ticks stay saved.")
+        items = data["habits"] if jenis == "Daily" else data["routines"][jenis.lower()]
         edit = st.data_editor(pd.DataFrame(items, columns=["id", "nama", "goal"]), num_rows="dynamic",
                               key=f"routine_{v}_{jenis}", column_config={
                                   "id": None,
@@ -1227,12 +1101,6 @@ elif page == "Check-in":
                     hid = r["id"] if isinstance(r["id"], str) else f"x{datetime.now():%y%m%d%H%M%S}{n}"
                     goal = r["goal"] if isinstance(r["goal"], str) else ""
                     hasil.append({"id": hid, "nama": r["nama"].strip(), "goal": goal})
-            sekarang = periode_ini(jenis.lower())
-            dulu = {h["id"]: h for h in semua_rutin}
-            baru_ids = {h["id"] for h in hasil}
-            hasil = [{**dulu.get(h["id"], {"mulai": sekarang}), **h} for h in hasil]
-            # removed routines are kept with an end date, so their history is not lost
-            hasil += [{**h, "akhir": h.get("akhir", sekarang)} for h in semua_rutin if h["id"] not in baru_ids]
             if jenis == "Daily":
                 data["habits"] = hasil
             else:
@@ -1298,13 +1166,8 @@ elif page == "CPNS":
             lewat = [today - timedelta(n) for n in range(1, (today - mulai).days + 1)]
             tambahan_plan = c.get("baris", [])
             semua = set(hari + lewat) | {date.fromisoformat(e["tanggal"]) for e in tambahan_plan}
-            urutan = sorted(d for d in semua if d >= today) + sorted((d for d in semua if d < today), reverse=True)
-            sudah_garis = False
+            urutan = sorted(d for d in semua if d >= today)
             for x in urutan:
-                if x < today and not sudah_garis:
-                    st.divider()
-                    st.markdown("**✔️ Past days**")
-                    sudah_garis = True
                 iso = x.isoformat()
                 tanggal = f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}"
                 if x in hari or x in lewat:
@@ -1331,6 +1194,20 @@ elif page == "CPNS":
                     if c3.button("🗑️", key=f"hb_{e['id']}", help="Delete this row"):
                         data["cpns"]["baris"] = [y for y in tambahan_plan if y["id"] != e["id"]]
                         refresh("Row deleted")
+
+        past = sorted((d for d in semua if d < today), reverse=True)
+        with st.expander(f"✔️ Past days ({len(past)})", expanded=False):
+            st.caption("Done = the focus block routine was ticked in Check-in on that date.")
+            for x in past:
+                iso = x.isoformat()
+                c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                status = "✅ Done" if "d03" in data["log"].get(iso, []) else "❌ Not done"
+                c1.write(f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}")
+                rencana = [focus_today(x)] if x in lewat else []
+                rencana += [e["plan"] for e in tambahan_plan if e["tanggal"] == iso]
+                c2.write(f"**{status}** · " + " / ".join(rencana))
+                if c3.button("🗒️" if iso in notes else "➕", key=f"nb_{iso}", help="Note"):
+                    catatan_belajar(iso)
 
         with st.form(f"baris_{v}", clear_on_submit=True):
             st.markdown("**➕ Add a row**")
@@ -1528,15 +1405,12 @@ elif page == "Progress":
         m = st.selectbox("Month", range(1, 13), index=default_m - 1, format_func=lambda x: BULAN[x - 1])
         mulai, akhir = bulan_range(tahun, m)
         hari = [mulai + timedelta(n) for n in range(akhir.day)]
-        rutin = [h for h in data["habits"] if aktif_antara(h, mulai, akhir)]
-        ids = [h["id"] for h in rutin]
-        z = [[None if not aktif_pada(h, d.isoformat()) else
-              0.5 if mens(d.isoformat()) and libur_saat_mens(h) else
-              int(h["id"] in data["log"].get(d.isoformat(), [])) for d in hari] for h in rutin]
-        nama_rutin = [h["nama"] + (f" (until {h['akhir']})" if "akhir" in h else "") for h in rutin]
+        ids = [h["id"] for h in data["habits"]]
+        z = [[0.5 if mens(d.isoformat()) and h not in ids_hari(d.isoformat()) else
+              int(h in data["log"].get(d.isoformat(), [])) for d in hari] for h in ids]
         if ids:
             fig = go.Figure(go.Heatmap(
-                z=z, x=[d.day for d in hari], y=nama_rutin, zmin=0, zmax=1,
+                z=z, x=[d.day for d in hari], y=[h["nama"] for h in data["habits"]], zmin=0, zmax=1,
                 colorscale=[[0, "#F6E3E6"], [0.5, PINK], [1, MATCHA]], showscale=False, xgap=3, ygap=3,
                 hovertemplate="%{y}<br>Day %{x}<extra></extra>"))
             fig.update_layout(height=80 + 32 * len(ids), margin=dict(l=10, r=10, t=10, b=10),
@@ -1544,7 +1418,7 @@ elif page == "Progress":
             fig.update_yaxes(autorange="reversed")
             fig.update_xaxes(dtick=1)
             st.plotly_chart(fig, config={"displayModeBar": False})
-            st.caption("Green = done, dark pink = period day, blank = routine not active")
+            st.caption("Green = done, dark pink = period day")
         rekap = [data["sholat"].get(d.isoformat(), {}) for d in hari]
         sholat = [x.get(w) for x in rekap if x.get("mode") == "sholat" for w in WAKTU]
         st.markdown(f"**Prayer this month:** {sholat.count('tepat')} on time, {sholat.count('qada')} qada, "
@@ -1558,14 +1432,9 @@ elif page == "Progress":
         bar_chart(BULAN, [habit_pct(*bulan_range(tahun, i)) for i in range(1, 13)], PINK)
         m2 = st.selectbox("Month detail", range(1, 13), index=default_m - 1,
                           format_func=lambda x: BULAN[x - 1], key="detail")
-        for h in [h for h in data["habits"] if aktif_antara(h, *bulan_range(tahun, m2))]:
+        for h in data["habits"]:
             p = habit_pct(*bulan_range(tahun, m2), h["id"])
             st.progress(p, text=f"{h['nama']}: {p:.0%}")
-        st.subheader("Monthly routines")
-        for i in range(1, 13):
-            n, total = rutin_pct("monthly", f"{tahun}-{i:02d}")
-            if total:
-                st.progress(n / total, text=f"{BULAN[i-1]}: {n}/{total}")
 
     with kuartal:
         a, b = st.columns(2)
@@ -1575,11 +1444,6 @@ elif page == "Progress":
         with b:
             st.subheader(f"Action plan {YEAR}")
             bar_chart(QS, [rata([float(t["done"]) for t in data["tasks"] if t["q"] == q]) for q in QS], MATCHA)
-        st.subheader("Quarterly routines")
-        for q in QS:
-            n, total = rutin_pct("quarterly", f"{tahun}-{q}")
-            if total:
-                st.progress(n / total, text=f"{q}: {n}/{total}")
 
 elif page == "Journal":
     st.subheader("📔 Journal")
@@ -1639,7 +1503,6 @@ else:  # Backup
             baru["planning"] = data.get("planning", [])
             baru["catatan_rutin"] = data.get("catatan_rutin", {})
             baru["ibadah"] = data.get("ibadah", {})
-            baru["selesai_hari"] = data.get("selesai_hari", {})
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
