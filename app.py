@@ -998,6 +998,11 @@ elif page == "Check-in":
         tgl = st.date_input("Date", today, max_value=today, format="DD/MM/YYYY")
         key = tgl.isoformat()
         st.info(f"Today's focus ({tgl:%A}): **{focus_today(tgl)}**")
+        sudah = data.get("fokus", {}).get(key, "d03" in data["log"].get(key, []))
+        centang = st.checkbox("Today's focus done", sudah, key=f"fk_{v}_{key}")
+        if centang != sudah:
+            data.setdefault("fokus", {})[key] = centang
+            save()
         cek = set(data["log"].get(key, []))
         cek = set(data["log"].get(key, []))
         ada_sholat = any(h["id"] == SHOLAT_ID for h in data["habits"])
@@ -1214,11 +1219,12 @@ elif page == "CPNS":
 
         past = sorted((d for d in semua if d < today), reverse=True)
         with st.expander(f"✔️ Past days ({len(past)})", expanded=False):
-            st.caption("Done = the focus block routine was ticked in Check-in on that date.")
+            st.caption("Done = today's focus was ticked in Check-in on that date.")
             for x in past:
                 iso = x.isoformat()
                 c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
-                status = "✅ Done" if "d03" in data["log"].get(iso, []) else "❌ Not done"
+                beres = data.get("fokus", {}).get(iso, "d03" in data["log"].get(iso, []))
+                status = "✅ Done" if beres else "❌ Not done"
                 c1.write(f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}")
                 rencana = [focus_today(x)] if x in lewat else []
                 rencana += [e["plan"] for e in tambahan_plan if e["tanggal"] == iso]
@@ -1520,6 +1526,7 @@ else:  # Backup
             baru["planning"] = data.get("planning", [])
             baru["catatan_rutin"] = data.get("catatan_rutin", {})
             baru["ibadah"] = data.get("ibadah", {})
+            baru["fokus"] = data.get("fokus", {})
             data = baru
             refresh("Switched to the new plan")
     up = st.file_uploader("Restore from a backup", type="json", key=f"up_{v}")
