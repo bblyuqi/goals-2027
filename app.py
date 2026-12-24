@@ -409,7 +409,7 @@ def rencana_otomatis(d):
     sesi = cpns_sesi(d)
     if sesi is None:
         return ["English", "Coding", "English", "Coding", "Career / MT prep", "Read a book"][d.weekday()]
-    return f"CPNS, {sesi} + English 15-30 min"
+    return f"CPNS, {sesi}"
 
 
 def menit(mulai, akhir):
@@ -703,7 +703,8 @@ def hari_ini_dashboard():
     kiri, kanan = st.columns(2)
     with kiri.container(border=True):
         st.markdown("**📌 Today focus**")
-        st.write(focus_today(today))
+        fokus = focus_today(today)
+        st.write(fokus + (" + English 15-30 min" if fokus.startswith("CPNS") else ""))
     with kanan.container(border=True):
         st.markdown("**📝 What to do**")
         # everything from the Planning tab: today and later, plus unfinished items from earlier days
