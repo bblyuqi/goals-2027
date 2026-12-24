@@ -403,6 +403,17 @@ def focus_today(d):
     return data["cpns"].get("plan", {}).get(d.isoformat()) or rencana_otomatis(d)
 
 
+def centang_fokus(d, label, tampil_label=True):
+    """Checkbox that records whether the focus of a date has been done."""
+    iso = d.isoformat()
+    sudah = data.get("fokus", {}).get(iso, "d03" in data["log"].get(iso, []))
+    centang = st.checkbox(label, sudah, key=f"fk_{v}_{iso}", disabled=d > today,
+                          label_visibility="visible" if tampil_label else "collapsed")
+    if centang != sudah:
+        data.setdefault("fokus", {})[iso] = centang
+        refresh("Focus updated")
+
+
 def rencana_otomatis(d):
     if d.weekday() == 6:
         return "Other learning first (coding / reading). CPNS only if you still have energy"
@@ -997,12 +1008,9 @@ elif page == "Check-in":
     with daily:
         tgl = st.date_input("Date", today, max_value=today, format="DD/MM/YYYY")
         key = tgl.isoformat()
-        st.info(f"Today's focus ({tgl:%A}): **{focus_today(tgl)}**")
-        sudah = data.get("fokus", {}).get(key, "d03" in data["log"].get(key, []))
-        centang = st.checkbox("Today's focus done", sudah, key=f"fk_{v}_{key}")
-        if centang != sudah:
-            data.setdefault("fokus", {})[key] = centang
-            save()
+        with st.container(border=True):
+            st.markdown(f"**📌 Today's focus ({tgl:%A})**")
+            centang_fokus(tgl, focus_today(tgl))
         cek = set(data["log"].get(key, []))
         cek = set(data["log"].get(key, []))
         ada_sholat = any(h["id"] == SHOLAT_ID for h in data["habits"])
@@ -1179,8 +1187,8 @@ elif page == "CPNS":
         sampai = max(tgl_ujian("skb", "2027-03-30"), today + timedelta(13))
         hari = [today + timedelta(n) for n in range((sampai - today).days + 1)]
         notes = c.get("notes", {})
-        lebar = [2, 6, 1]
-        for kolom, judul in zip(st.columns(lebar), ["Date", "Plan", "Note"]):
+        lebar = [2, 6, 1, 1]
+        for kolom, judul in zip(st.columns(lebar), ["Date", "Plan", "Done", "Note"]):
             kolom.markdown(f"**{judul}**")
         with st.container(height=500):
             # past days (since the schedule started) go to the bottom, newest first
@@ -1188,13 +1196,17 @@ elif page == "CPNS":
             lewat = [today - timedelta(n) for n in range(1, (today - mulai).days + 1)]
             tambahan_plan = c.get("baris", [])
             semua = set(hari + lewat) | {date.fromisoformat(e["tanggal"]) for e in tambahan_plan}
-            urutan = sorted(d for d in semua if d >= today)
+            # the last 3 days stay in the schedule so their status is visible
+            batas_lewat = today - timedelta(3)
+            urutan = sorted(d for d in semua if d >= batas_lewat)
             for x in urutan:
                 iso = x.isoformat()
                 tanggal = f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}"
                 if x in hari or x in lewat:
-                    c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                    c1, c2, cd, c3 = st.columns(lebar, vertical_alignment="center")
                     c1.write(tanggal)
+                    with cd:
+                        centang_fokus(x, "Done", False)
                     lama_plan = focus_today(x)
                     teks = c2.text_input("Plan", lama_plan, key=f"pl_{v}_{iso}", label_visibility="collapsed").strip()
                     if teks != lama_plan:
@@ -1206,9 +1218,12 @@ elif page == "CPNS":
                         refresh("Plan updated")
                     if c3.button("🗒️" if iso in notes else "➕", key=f"nb_{iso}", help="Note"):
                         catatan_belajar(iso)
-                for e in [e for e in tambahan_plan if e["tanggal"] == iso]:
-                    c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                for n, e in enumerate([e for e in tambahan_plan if e["tanggal"] == iso]):
+                    c1, c2, cd, c3 = st.columns(lebar, vertical_alignment="center")
                     c1.write(tanggal)
+                    if n == 0 and x not in hari and x not in lewat:
+                        with cd:
+                            centang_fokus(x, "Done", False)
                     teks = c2.text_input("Plan", e["plan"], key=f"px_{v}_{e['id']}", label_visibility="collapsed").strip()
                     if teks and teks != e["plan"]:
                         e["plan"] = teks
@@ -1217,12 +1232,12 @@ elif page == "CPNS":
                         data["cpns"]["baris"] = [y for y in tambahan_plan if y["id"] != e["id"]]
                         refresh("Row deleted")
 
-        past = sorted((d for d in semua if d < today), reverse=True)
-        with st.expander(f"✔️ Past days ({len(past)})", expanded=False):
+        past = sorted((d for d in semua if d < batas_lewat), reverse=True)
+        with st.expander(f"✔️ Older days ({len(past)})", expanded=False):
             st.caption("Done = today's focus was ticked in Check-in on that date.")
             for x in past:
                 iso = x.isoformat()
-                c1, c2, c3 = st.columns(lebar, vertical_alignment="center")
+                c1, c2, c3 = st.columns([2, 7, 1], vertical_alignment="center")
                 beres = data.get("fokus", {}).get(iso, "d03" in data["log"].get(iso, []))
                 status = "✅ Done" if beres else "❌ Not done"
                 c1.write(f"{x:%a}, {x.day} {BULAN[x.month-1]} {x.year}")
