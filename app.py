@@ -22,7 +22,7 @@ BULAN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "
 QS = ["Q1", "Q2", "Q3", "Q4"]
 SHOLAT_ID = "d01"  # daily routine that gets the prayer detail
 WAKTU = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
-STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada"}
+STATUS = {"": "Not yet", "tepat": "✅ On time", "qada": "🕒 Qada", "mens": "🌸 Mens"}
 MATSURAT = ["Pagi", "Petang"]  # Al-Ma'tsurat, every day
 MATSURAT_ID = "matsurat"
 MATSURAT_STATUS = {"": "Not yet", "done": "✅ Done"}
@@ -162,7 +162,8 @@ def goal_pct(code):
 
 
 def mens(key):
-    return data["sholat"].get(key, {}).get("mode") == "mens"
+    rec = data["sholat"].get(key, {})
+    return rec.get("mode") == "mens" or all(rec.get(w) == "mens" for w in WAKTU)
 
 
 def libur_saat_mens(h):
@@ -325,11 +326,16 @@ def detail_ibadah(key, cek):
         st.markdown("**📿 Dzikir + doa**")
         lama = semua.get("dzikir", {})
         isi = {}
+        wajib = [w for w in WAKTU if data["sholat"].get(key, {}).get(w) != "mens"]
         for kolom, w in zip(st.columns(5), WAKTU):
+            if w not in wajib:
+                isi[w] = lama.get(w, "")
+                kolom.caption(f"{w}: 🌸 mens")
+                continue
             isi[w] = kolom.selectbox(w, list(MATSURAT_STATUS), format_func=MATSURAT_STATUS.get,
                                      index=list(MATSURAT_STATUS).index(lama.get(w, "")), key=f"dz_{v}_{key}_{w}")
         if lama or any(isi.values()):
-            baru["dzikir"], selesai["dzikir"] = isi, all(isi.values())
+            baru["dzikir"], selesai["dzikir"] = isi, all(isi[w] for w in wajib)
 
         st.markdown("**📖 Ngaji**")
         lama = semua.get("ngaji", {})
@@ -997,8 +1003,8 @@ elif page == "Check-in":
         if ada_sholat:
             st.markdown("**Prayer**")
             rec = data["sholat"].get(key, {})
-            mode = st.selectbox("Today I am on", list(MODE), format_func=MODE.get,
-                                index=list(MODE).index(rec.get("mode", "sholat")), key=f"mode_{v}_{key}")
+            penuh = st.checkbox("🌸 Mens the whole day", rec.get("mode") == "mens", key=f"mode_{v}_{key}")
+            mode = "mens" if penuh else "sholat"
             isi = {w: rec.get(w, "") for w in WAKTU + MATSURAT}
             if mode == "sholat":
                 for kolom, w in zip(st.columns(5), WAKTU):
@@ -1422,7 +1428,7 @@ elif page == "Progress":
         rekap = [data["sholat"].get(d.isoformat(), {}) for d in hari]
         sholat = [x.get(w) for x in rekap if x.get("mode") == "sholat" for w in WAKTU]
         st.markdown(f"**Prayer this month:** {sholat.count('tepat')} on time, {sholat.count('qada')} qada, "
-                    f"{sum(x.get('mode') == 'mens' for x in rekap)} period days")
+                    f"{sum(mens(d.isoformat()) for d in hari)} full period days")
         catatan = {k: t for k, t in data["catatan"].items() if k.startswith(f"{tahun}-{m:02d}") and t.strip()}
         for k in sorted(catatan, reverse=True):
             st.markdown(f"**{k[8:]} {BULAN[m-1]}**: {catatan[k]}")
