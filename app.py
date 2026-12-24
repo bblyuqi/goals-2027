@@ -1116,6 +1116,16 @@ elif page == "Check-in":
 
 elif page == "CPNS":
     c = data["cpns"]
+    hasil_tahap = [("Daftar", "Passed")] + list(tahap().items())
+    lolos = sum(h == "Passed" for _, h in hasil_tahap)
+    gagal = "Not passed" in tahap().values()
+    titik = "".join(
+        f'<div style="flex:1;text-align:center">{"✅" if h == "Passed" else "❌" if h == "Not passed" else "📍" if i == lolos and not gagal else "⚪"}'
+        f'<br><small>{n}</small></div>' for i, (n, h) in enumerate(hasil_tahap))
+    st.markdown(f'<b>Road to lolos: {lolos / 4:.0%}</b>'
+                f'<div style="background:#F6E3E6;border-radius:10px;height:18px;margin:6px 0">'
+                f'<div style="width:{lolos / 4:.0%};background:{MATCHA};height:18px;border-radius:10px"></div></div>'
+                f'<div style="display:flex;margin-bottom:12px">{titik}</div>', unsafe_allow_html=True)
     opsi = ["Waiting", "Passed", "Not passed"]
     ikon = {"Waiting": "🕒", "Passed": "✅", "Not passed": "❌", None: "🔒"}
     baru = dict(c)
